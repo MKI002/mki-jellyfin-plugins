@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+.canvas img{display:block}
+.canvas.fade{-webkit-mask-image:linear-gradient(to bottom,#000 76%,transparent);mask-image:linear-gradient(to bottom,#000 76%,transparent)}
+</style>
+<div class="canvas" id="c"><img id="i"></div>
+<script>
+// ?src=name&w=canvas width[&fade=1]
+const q = new URLSearchParams(location.search), c = document.getElementById("c"), i = document.getElementById("i");
+i.src = "raw/" + q.get("src") + ".png";
+c.style.width = i.style.width = q.get("w") + "px";
+if (q.get("fade")) c.classList.add("fade");
+</script>
