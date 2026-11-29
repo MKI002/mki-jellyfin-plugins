@@ -1,0 +1,7 @@
+@font-face{font-family:"Noto Sans";font-weight:400;src:url(fonts/noto-sans-latin-400-normal.woff2) format("woff2")}
+@font-face{font-family:"Noto Sans";font-weight:600;src:url(fonts/noto-sans-latin-600-normal.woff2) format("woff2")}
+@font-face{font-family:"Noto Sans";font-weight:700;src:url(fonts/noto-sans-latin-700-normal.woff2) format("woff2")}
+*{box-sizing:border-box}
+html,body{margin:0;background:transparent}
+body{font:16px/1.4 "Noto Sans",sans-serif;color:#fff;-webkit-font-smoothing:antialiased}
+.canvas{position:relative;overflow:hidden;background:#101010;border-radius:20px}

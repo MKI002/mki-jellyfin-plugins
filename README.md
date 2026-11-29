@@ -1,176 +1,217 @@
-<div align="center">
+<p align="center">
+  <a href="https://mki002.github.io/mki-jellyfin-plugins/">
+    <img src="assets/banner.png" alt="MKI Plugins, a plugin repository for Jellyfin" width="100%">
+  </a>
+</p>
 
-<img src="assets/banner.png" alt="MKI Jellyfin Plugins" width="100%">
+<p align="center">
+  <a href="https://mki002.github.io/mki-jellyfin-plugins/"><b>Try the settings pages</b></a>
+  &nbsp;·&nbsp; <a href="#install">Install</a>
+  &nbsp;·&nbsp; <a href="#the-plugins">The plugins</a>
+  &nbsp;·&nbsp; <a href="#before-you-install">Before you install</a>
+  &nbsp;·&nbsp; <a href="docs/development.md">Development</a>
+</p>
 
-# MKI Jellyfin Plugins
+Seven plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
+a single thing Jellyfin leaves to you: a home screen without a banner, the same movie listed
+twice, a second site for requests, a Continue Watching row that never empties, a 4K file
+transcoded for a laptop, passwords with no rules, and a sign-in page that shows nothing.
 
-Plugins for [Jellyfin](https://jellyfin.org) 12, installable from one plugin repository.
+Each has a settings page with a live preview or a plain account of what it is about to change.
 
-[![Build](https://github.com/MKI002/mki-jellyfin-plugins/actions/workflows/build.yml/badge.svg)](https://github.com/MKI002/mki-jellyfin-plugins/actions/workflows/build.yml)
-[![Release](https://img.shields.io/github/v/release/MKI002/mki-jellyfin-plugins?label=release)](https://github.com/MKI002/mki-jellyfin-plugins/releases)
-![Jellyfin](https://img.shields.io/badge/Jellyfin-12.x-00a4dc)
-[![License](https://img.shields.io/github/license/MKI002/mki-jellyfin-plugins)](LICENSE)
-[![Demo](https://img.shields.io/badge/demo-settings%20pages-b6ff3b)](https://mki002.github.io/mki-jellyfin-plugins/)
+<p align="center">
+  <img src="docs/readme/tour.gif" width="100%" alt="A walk through three settings pages: the banner preview of Media Hero changing its layout, the sign-in showcase switching style, and the device list of Screen Fit.">
+</p>
 
-**[Try the settings pages in your browser](https://mki002.github.io/mki-jellyfin-plugins/)**: clickable demos with made-up example data, no server needed.
+<sub>The real settings pages, running in a browser without a server. Every title, user and device on this page is made-up example data; the same pages are <a href="https://mki002.github.io/mki-jellyfin-plugins/">open to click through</a>.</sub>
 
-</div>
+## Install
 
-## Plugins
+1. In Jellyfin, open **Dashboard → Plugins → Repositories** (on older layouts: **Catalog → ⚙ Settings**).
+2. Add a repository with the name `MKI Plugins` and this address:
+   ```
+   https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/manifest.json
+   ```
+3. Open the **Catalog**, pick a plugin and click **Install**.
+4. Restart Jellyfin, then open the plugin's settings page under **Dashboard → Plugins**.
+
+New versions show up in the catalog by themselves.
+
+## The plugins
+
+### A hero banner on the home screen
 
 <table>
   <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MediaHero"><img src="src/Jellyfin.Plugin.MediaHero/logo.png?v=1.1.0" alt="MKI Media Hero" width="320"></a>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MediaHero"><img src="src/Jellyfin.Plugin.MediaHero/logo.png?v=1.1.0" alt="MKI Media Hero" width="300"></a>
     </td>
     <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MediaHero">MKI Media Hero</a></h3>
-      A cinematic hero carousel on the home screen, built on the server from recent, top rated and Seerr trending titles, with per-library whitelists and blacklists.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiMergeVersions"><img src="src/Jellyfin.Plugin.MkiMergeVersions/logo.png?v=1.1.0" alt="MKI Merge Versions" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MkiMergeVersions">MKI Merge Versions</a></h3>
-      Merges movies that exist in several resolutions into one entry, matched by TMDb or IMDb ID. You choose which version leads: 1080p or the highest resolution.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.SeerrBridge"><img src="src/Jellyfin.Plugin.SeerrBridge/logo.png?v=1.1.0" alt="MKI Seerr Bridge" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.SeerrBridge">MKI Seerr Bridge</a></h3>
-      Seerr inside the Jellyfin web client: a menu button, an embedded view, request suggestions in search, and optional single sign-on.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiPasswordPolicy"><img src="src/Jellyfin.Plugin.MkiPasswordPolicy/logo.png?v=1.0.0" alt="MKI Password Policy" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MkiPasswordPolicy">MKI Password Policy</a></h3>
-      Password rules per user and forced password changes that hold on every device. Changes nothing about sign-ins until you assign a profile or ask for a new password.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiContinueWatching"><img src="src/Jellyfin.Plugin.MkiContinueWatching/logo.png?v=1.0.0" alt="MKI Continue Watching Cleanup" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MkiContinueWatching">MKI Continue Watching Cleanup</a></h3>
-      A Remove button on Continue Watching cards, with Undo, and an optional daily cleanup of what nobody has played for a set number of days. Only the resume position is cleared; nothing is deleted.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiScreenFit"><img src="src/Jellyfin.Plugin.MkiScreenFit/logo.png?v=1.0.0" alt="MKI Screen Fit" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MkiScreenFit">MKI Screen Fit</a></h3>
-      Full HD screens play the Full HD version of a 4K movie, and videos Jellyfin transcodes anyway are transcoded only as large as the screen. Bitrate limits and throttling stay as Jellyfin decides.
-    </td>
-  </tr>
-  <tr>
-    <td width="320" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiLoginShowcase"><img src="src/Jellyfin.Plugin.MkiLoginShowcase/logo.png?v=1.0.0" alt="MKI Login Showcase" width="320"></a>
-    </td>
-    <td valign="top">
-      <h3><a href="src/Jellyfin.Plugin.MkiLoginShowcase">MKI Login Showcase</a></h3>
-      An animated showcase of your library's artwork behind the sign-in page, in four neon styles. You pick the libraries and the age rating; visitors only ever get pictures.
+      <b><a href="src/Jellyfin.Plugin.MediaHero">MKI Media Hero</a></b><br>
+      Jellyfin's home screen starts with rows of small posters. Media Hero puts a full-width banner above them that rotates through what is new, what is rated best and, if you use Seerr, what is trending and already in your library.
     </td>
   </tr>
 </table>
 
-## Installation
+The list is built on the server, once for each person: only what they are allowed to see, their favourites, what they have not watched. You decide how many titles each library gets and filter by title, genre, tag or rating. The settings page draws the banner with the plugin's own code, so what you see while you drag a slider is what lands on the home screen.
 
-1. In Jellyfin, open **Dashboard → Plugins → Repositories** (on older layouts: **Catalog → ⚙ Settings**).
-2. Add a repository:
-   - **Name:** `MKI Plugins`
-   - **URL:**
-     ```
-     https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/manifest.json
-     ```
-3. Open the **Catalog**, pick a plugin and click **Install**.
-4. Restart Jellyfin, then open the plugin's settings page under **Dashboard → Plugins**.
+![The live preview on the settings page: the banner showing one title, next to the list built for this user](docs/readme/mediahero.png)
 
-Updates show up in the catalog automatically when a new version is released.
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/mediahero.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MediaHero#readme">Everything it does</a></sub>
 
-### Requirements
+### A sign-in page that shows off your library
 
-- Jellyfin **12.x** (plugin ABI `12.0.0.0`). Older servers will not list the plugins.
-- **MKI Media Hero** and **MKI Seerr Bridge** add a small script to the Jellyfin web client by writing to its `index.html`. **MKI Password Policy** does the same; its sign-in dialog and popups only switch on while a profile is assigned or a password change is pending (otherwise the script only adds the administrator's shortcut on user pages), and uninstalling removes it. **MKI Continue Watching Cleanup** adds its script only while its Remove button is turned on, **MKI Screen Fit** only while one of its parts is on and **MKI Login Showcase** only while the showcase is turned on. The Jellyfin process needs write access to the web folder for that; the official Docker image has it.
-- **MKI Seerr Bridge**, and MKI Media Hero's trending source, need a running [Seerr](https://github.com/seerr-team/seerr) instance and its API key.
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiLoginShowcase"><img src="src/Jellyfin.Plugin.MkiLoginShowcase/logo.png?v=1.0.0" alt="MKI Login Showcase" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiLoginShowcase">MKI Login Showcase</a></b><br>
+      The first thing a guest sees of your server is a grey form. Login Showcase puts your library's artwork behind it, in one of four animated styles, with the form on a glass card.
+    </td>
+  </tr>
+</table>
 
-## Building from source
+Because this page is open to anyone who knows the address, it sends pictures and nothing else: no item ids, no file paths, no library names, and no title names or counts unless you switch them on. You tick the libraries it may use and set the highest age rating. It has calm and still modes for TVs left on the sign-in page.
 
-You need the [.NET 10 SDK](https://dotnet.microsoft.com/download).
+![The four styles: Poster Wall, Backdrop Spotlight, Neon Horizon and Flip Mosaic](docs/readme/loginshowcase.png)
 
-```bash
-dotnet build MkiJellyfinPlugins.sln -c Release
-```
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/loginshowcase.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiLoginShowcase#readme">Everything it does</a></sub>
 
-Each plugin's DLL lands in `src/<Plugin>/bin/Release/net10.0/`. To install by hand, copy that DLL together with the plugin's `meta.json` into a new folder under your Jellyfin data directory's `plugins/` folder and restart Jellyfin.
+### One entry per movie
 
-### Settings pages
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiMergeVersions"><img src="src/Jellyfin.Plugin.MkiMergeVersions/logo.png?v=1.1.0" alt="MKI Merge Versions" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiMergeVersions">MKI Merge Versions</a></b><br>
+      If you keep a movie in 4K and in 1080p, Jellyfin shows it twice. Merge Versions turns the two files into one library entry with a version picker.
+    </td>
+  </tr>
+</table>
 
-All settings pages share one design kit in `ui/` (`mki-kit.css` and `mki-kit.js`): the status header, the tabs, settings that save themselves with undo, and the dialogs. Each `configPage.html` carries its own copy between `MKI-KIT` markers, so a page never depends on another plugin being installed. After changing anything in `ui/`, run:
+Movies are matched by their TMDb ID, with IMDb as a fallback, and never by title, so a remake does not get merged into the original. You choose which version plays first: the highest resolution or the one closest to 1080p. It runs on a schedule and five minutes after the library has gone quiet, and a dry run writes what it would do to the log without changing anything. TV series are never touched.
 
-```bash
-python3 build/kit.py --write
-```
+![How a merge works, with the options: live or dry run, and which version leads](docs/readme/mergeversions.png)
 
-CI fails when a page's copy is out of date (`build/package.py --check` runs `build/kit.py --check`).
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/mergeversions.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiMergeVersions#readme">Everything it does</a></sub>
 
-### Demo site
+### The right version for the screen
 
-The [settings page demos](https://mki002.github.io/mki-jellyfin-plugins/) are built from the real `configPage.html` files by `build/demo.py` and published to GitHub Pages by the [Demo site workflow](.github/workflows/pages.yml) on every change to `main`. `demo/shell.js` stands in for Jellyfin's `ApiClient`, and `demo/mocks/<Plugin>.js` holds each plugin's made-up example data. A new plugin needs its own mock file; CI fails without one (`build/demo.py --check`). To look at the site locally:
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiScreenFit"><img src="src/Jellyfin.Plugin.MkiScreenFit/logo.png?v=1.0.0" alt="MKI Screen Fit" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiScreenFit">MKI Screen Fit</a></b><br>
+      Start a merged movie on a laptop and Jellyfin plays the 4K file, often transcoding it down for a screen that cannot show it. Screen Fit plays the Full HD file there, and keeps 4K for the screens that can use it.
+    </td>
+  </tr>
+</table>
 
-```bash
-python3 build/demo.py --out _site --fetch-fonts
-python3 -m http.server -d _site 8080
-```
+It only switches when both files are the same cut and the Full HD one has the audio and subtitle language you chose, and never when someone picked a version by hand. As a second, separate switch, a video Jellyfin has to transcode anyway is encoded only as large as the screen: a quarter of the pixels on a Full HD laptop. Browsers and apps built on the web client measure their screen themselves. For TV apps you set it per device. Bitrate limits and throttling stay as Jellyfin decides.
 
-## Releasing a new version
+![The device list: the screen each device reported and what happens there](docs/readme/screenfit.png)
 
-Every update and every new plugin goes through the checks and review steps in [RELEASING.md](RELEASING.md) first. CI enforces them on every pull request.
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/screenfit.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiScreenFit#readme">Everything it does</a></sub>
 
-1. Raise `version` and update `changelog` in the plugin's `src/<Plugin>/meta.json`.
-2. Merge to `main`.
-3. Start the release: either open **Actions → Release → Run workflow** and enter a tag such as `v1.1.0`, or push that tag yourself (`git tag v1.1.0 && git push origin v1.1.0`).
+### Seerr without leaving Jellyfin
 
-The [Release workflow](.github/workflows/release.yml) builds every plugin whose version is not yet in `manifest.json`, attaches the zips to a GitHub release for that tag and commits the updated `manifest.json` to `main`. Plugins whose version did not change are left alone. It refuses to run unless the Build workflow is green on that commit of `main`.
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.SeerrBridge"><img src="src/Jellyfin.Plugin.SeerrBridge/logo.png?v=1.1.0" alt="MKI Seerr Bridge" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.SeerrBridge">MKI Seerr Bridge</a></b><br>
+      Asking for a movie usually means opening a second site with a second login. Seerr Bridge adds a Requests button to Jellyfin's header and side menu and opens Seerr inside Jellyfin.
+    </td>
+  </tr>
+</table>
 
-## Repository layout
+Search for something your library does not have and Seerr's suggestions appear under Jellyfin's own results, with a button to request it. The request is made in that person's own Seerr account, with their quotas and approval rules, matched by Jellyfin user ID and never by name. Optionally people are signed in to Seerr with their Jellyfin account. The API key stays on the server.
 
-```
-.
-├── manifest.json                    Jellyfin plugin repository (generated by the release workflow)
-├── MkiJellyfinPlugins.sln
-├── build/package.py                 builds, zips and updates manifest.json
-├── build/kit.py                     copies the shared design kit into every settings page
-├── build/demo.py                    builds the settings page demos for GitHub Pages
-├── build/checks.py                  release gates: English only, personal data, security, versions
-├── build/security-baseline.json     reviewed anonymous endpoints and request middleware
-├── RELEASING.md                     the steps every update goes through before release
-├── ui/                              shared design kit of the settings pages
-├── demo/                            demo site: page shell, stand-in ApiClient, example data per plugin
-├── .github/workflows/               CI build, release and demo site
-└── src/
-    ├── Jellyfin.Plugin.MediaHero/
-    ├── Jellyfin.Plugin.MkiContinueWatching/
-    ├── Jellyfin.Plugin.MkiLoginShowcase/
-    ├── Jellyfin.Plugin.MkiMergeVersions/
-    ├── Jellyfin.Plugin.MkiPasswordPolicy/
-    ├── Jellyfin.Plugin.MkiScreenFit/
-    └── Jellyfin.Plugin.SeerrBridge/
-        ├── meta.json                name, description, version and changelog
-        ├── logo.png                 catalog image
-        └── README.md                features and setup
-```
+![The Requests button settings, with a sketch of where it lands in Jellyfin's header and side menu](docs/readme/seerrbridge.png)
+
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/seerrbridge.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.SeerrBridge#readme">Everything it does</a></sub>
+
+### A Continue Watching row you can tidy
+
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiContinueWatching"><img src="src/Jellyfin.Plugin.MkiContinueWatching/logo.png?v=1.0.0" alt="MKI Continue Watching Cleanup" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiContinueWatching">MKI Continue Watching Cleanup</a></b><br>
+      The pilot you gave up on after ten minutes stays in Continue Watching for good. This plugin adds a Remove button to every card, with Undo.
+    </td>
+  </tr>
+</table>
+
+It can also clear, once a day, what each person has not played for a set number of days. Removing only forgets the position to resume from. Files, watched marks, play counts, favourites and ratings are never touched, and every removal or cleanup run can be undone for 30 days.
+
+![The Remove button on a computer and on a phone, and the daily cleanup with what the next run would clear](docs/readme/continuewatching.png)
+
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/continuewatching.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiContinueWatching#readme">Everything it does</a></sub>
+
+### Password rules that hold on every device
+
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiPasswordPolicy"><img src="src/Jellyfin.Plugin.MkiPasswordPolicy/logo.png?v=1.0.0" alt="MKI Password Policy" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiPasswordPolicy">MKI Password Policy</a></b><br>
+      Jellyfin accepts any password, including none. Password Policy checks new passwords on the server, so the rules apply in every app and not only in the browser.
+    </td>
+  </tr>
+</table>
+
+Pick one of the ready-made profiles or build your own, for everyone or per user. An administrator can require a new password from one person or from all, at once or with a few days' notice. After the deadline that account cannot sign in on any device until the password is set. Accounts without a password are locked until they get a temporary one. Nothing changes for anyone until you assign a profile or ask for a new password, and no password is ever stored or logged.
+
+![The ready-made profiles side by side, from no rules to passphrase](docs/readme/passwordpolicy.png)
+
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/passwordpolicy.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiPasswordPolicy#readme">Everything it does</a></sub>
+
+## Before you install
+
+- **Jellyfin 12 only** (plugin ABI `12.0.0.0`). Older servers do not list the plugins.
+- **Six of the seven add a small script to the Jellyfin web client** by writing to its
+  `index.html`; only Merge Versions does not. The Jellyfin process needs write access to the web
+  folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit and
+  Login Showcase add their script only while one of their parts is switched on. Password Policy
+  always adds its script: its sign-in dialog and popups switch on only while a profile is
+  assigned or a password change is pending, and otherwise it adds nothing but the
+  administrator's shortcut on user pages. Uninstalling removes it.
+- **What shows in the web client shows in apps built on it**: browsers, the desktop app, the
+  phone apps. Apps with their own interface (Android TV, Swiftfin, Findroid, Roku) do not get
+  the banner, the Remove button or the sign-in showcase. What happens on the server works for
+  every app: merged versions, password rules, the daily cleanup, and Screen Fit with a setting
+  per device.
+- **Seerr Bridge**, and the trending source of Media Hero, need a running
+  [Seerr](https://github.com/seerr-team/seerr) and its API key.
+- **English only.** The settings pages and everything the plugins show are in English.
+- Installing a plugin by hand, without the repository: see
+  [`docs/development.md`](docs/development.md#building-from-source).
+
+## How they are made
+
+All seven settings pages share one design kit, save every change by themselves with an undo, and
+are published as clickable demos built from the same files Jellyfin loads. Every update goes
+through the checks in [`RELEASING.md`](RELEASING.md) before it is released: a security review
+against a written list, a personal-data scan, a version and changelog check. CI enforces what a
+script can check.
+
+Building from source, the design kit, the demo site, releasing a version and a map of the
+repository are in [`docs/development.md`](docs/development.md).
 
 ## License
 
-Copyright © 2026 MKI002. Licensed under the [GNU GPL-3.0](LICENSE). Jellyfin itself is GPL licensed, and plugins build against its libraries.
+Copyright © 2026 MKI002. Licensed under the [GNU GPL-3.0](LICENSE). Jellyfin itself is GPL
+licensed, and plugins build against its libraries.
