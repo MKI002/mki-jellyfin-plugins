@@ -38,7 +38,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 	{
 		try
 		{
-			Services.WebPatcher.Entfernen(ApplicationPaths);
+			Services.WebPatcher.Remove(ApplicationPaths);
 		}
 		catch (Exception)
 		{

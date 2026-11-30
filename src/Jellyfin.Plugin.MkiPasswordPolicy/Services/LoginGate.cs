@@ -35,31 +35,31 @@ public class LoginGate : IStartupFilter
 	public const string NoticeHeader = "X-Mki-Password-Notice";
 
 	// Bodies of password requests are tiny; anything bigger is not a real client.
-	private const int MaxRumpf = 64 * 1024;
+	private const int MaxBody = 64 * 1024;
 
 	// Real clients send one token, two at most. More is refused while anyone is blocked, so a pile of junk cannot hide one.
 	internal const int MaxTokens = 8;
 
 	// Every place a token can come from. Jellyfin reads some of them only with legacy sign-in switched on, and another
 	// plugin may copy one into another after this check has run (Seerr Bridge does), so all of them count.
-	private static readonly string[] SchemaKoepfe = { "Authorization", "X-Emby-Authorization" };
+	private static readonly string[] SchemeHeaders = { "Authorization", "X-Emby-Authorization" };
 
-	private static readonly string[] TokenKoepfe = { "X-Emby-Token", "X-MediaBrowser-Token" };
+	private static readonly string[] TokenHeaders = { "X-Emby-Token", "X-MediaBrowser-Token" };
 
 	private static readonly string[] TokenParameter = { "ApiKey", "api_key" };
 
 	// Any path segment: Jellyfin binds route GUIDs in several spellings, e.g. with braces.
-	private static readonly Regex Anmeldung = new(@"^(?<base>.*)/Users/(AuthenticateByName|AuthenticateWithQuickConnect|[^/]+/Authenticate)/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+	private static readonly Regex SignInPath = new(@"^(?<base>.*)/Users/(AuthenticateByName|AuthenticateWithQuickConnect|[^/]+/Authenticate)/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-	private static readonly Regex Passwort = new(@"/Users/(?:(?<id>[^/]+)/)?Password/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+	private static readonly Regex Password = new(@"/Users/(?:(?<id>[^/]+)/)?Password/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
-	private static readonly Regex NeuerBenutzer = new(@"/Users/New/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+	private static readonly Regex NewUser = new(@"/Users/New/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
 	// Jellyfin's "forgot password": redeeming the PIN sets the password to the PIN itself.
-	private static readonly Regex PinEinloesen = new(@"/Users/ForgotPassword/Pin/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+	private static readonly Regex RedeemPin = new(@"/Users/ForgotPassword/Pin/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
 	// What a blocked user may still reach: signing in (handled below), the change page and its script, and signing out.
-	private static readonly Regex Frei = new(@"/(Users/(AuthenticateByName|AuthenticateWithQuickConnect|[^/]+/Authenticate)|MkiPasswordPolicy/(Change|ChangeRules|client\.js)|Sessions/Logout|System/Info/Public)/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
+	private static readonly Regex AllowedPaths = new(@"/(Users/(AuthenticateByName|AuthenticateWithQuickConnect|[^/]+/Authenticate)|MkiPasswordPolicy/(Change|ChangeRules|client\.js)|Sessions/Logout|System/Info/Public)/?$", RegexOptions.IgnoreCase | RegexOptions.Compiled);
 
 	private readonly PolicyStore _store;
 
@@ -87,102 +87,102 @@ public class LoginGate : IStartupFilter
 	{
 		return app =>
 		{
-			app.Use(async (kontext, weiter) =>
+			app.Use(async (context, next) =>
 			{
-				string pfad = kontext.Request.Path.Value ?? string.Empty;
-				bool offen = _store.AnyMustChange();
+				string path = context.Request.Path.Value ?? string.Empty;
+				bool pending = _store.AnyMustChange();
 
-				if (offen && !Frei.IsMatch(pfad))
+				if (pending && !AllowedPaths.IsMatch(path))
 				{
-					var ids = Benutzer(kontext.Request);
+					var ids = User(context.Request);
 					if (ids == null || ids.Any(_store.SessionsBlocked))
 					{
-						kontext.Response.StatusCode = StatusCodes.Status401Unauthorized;
+						context.Response.StatusCode = StatusCodes.Status401Unauthorized;
 						if (ids != null)
 						{
-							kontext.Response.Headers[MarkerHeader] = "required";
+							context.Response.Headers[MarkerHeader] = "required";
 						}
 						return;
 					}
-					var hinweis = ids.FirstOrDefault(_store.InNotice);
-					if (hinweis != Guid.Empty)
+					var hint = ids.FirstOrDefault(_store.InNotice);
+					if (hint != Guid.Empty)
 					{
 						// Lets the plugin's script in web-based apps show its popup on any response.
-						kontext.Response.Headers[NoticeHeader] = _store.Get(hinweis).EnforceAfterUtc!.Value.ToString("o", CultureInfo.InvariantCulture);
-						kontext.Response.Headers.Append("Access-Control-Expose-Headers", NoticeHeader);
+						context.Response.Headers[NoticeHeader] = _store.Get(hint).EnforceAfterUtc!.Value.ToString("o", CultureInfo.InvariantCulture);
+						context.Response.Headers.Append("Access-Control-Expose-Headers", NoticeHeader);
 					}
 				}
 
 				// Fresh install or everything switched off: nothing to do, not even a look at the request.
-				if (!offen && Plugin.Config.ExpiryDays <= 0 && !Policy.Configured(Plugin.Config))
+				if (!pending && Plugin.Config.ExpiryDays <= 0 && !Policy.Configured(Plugin.Config))
 				{
-					await weiter().ConfigureAwait(false);
+					await next().ConfigureAwait(false);
 					return;
 				}
 
-				if (!HttpMethods.IsPost(kontext.Request.Method) || !pfad.Contains("/Users/", StringComparison.OrdinalIgnoreCase))
+				if (!HttpMethods.IsPost(context.Request.Method) || !path.Contains("/Users/", StringComparison.OrdinalIgnoreCase))
 				{
-					await weiter().ConfigureAwait(false);
+					await next().ConfigureAwait(false);
 					return;
 				}
 				Match m;
-				if ((m = Anmeldung.Match(pfad)).Success)
+				if ((m = SignInPath.Match(path)).Success)
 				{
 					// Also when only profiles are set: an account without a password is blocked at its first sign-in.
-					if (offen || Plugin.Config.ExpiryDays > 0 || Policy.Configured(Plugin.Config))
+					if (pending || Plugin.Config.ExpiryDays > 0 || Policy.Configured(Plugin.Config))
 					{
-						await Anmelden(kontext, weiter, m.Groups["base"].Value).ConfigureAwait(false);
+						await SignInAsync(context, next, m.Groups["base"].Value).ConfigureAwait(false);
 					}
 					else
 					{
-						await weiter().ConfigureAwait(false);
+						await next().ConfigureAwait(false);
 					}
 				}
-				else if ((m = Passwort.Match(pfad)).Success)
+				else if ((m = Password.Match(path)).Success)
 				{
-					await PasswortAendern(kontext, weiter, m.Groups["id"].Value).ConfigureAwait(false);
+					await ChangePassword(context, next, m.Groups["id"].Value).ConfigureAwait(false);
 				}
-				else if (NeuerBenutzer.IsMatch(pfad))
+				else if (NewUser.IsMatch(path))
 				{
-					await BenutzerAnlegen(kontext, weiter).ConfigureAwait(false);
+					await CreateUser(context, next).ConfigureAwait(false);
 				}
-				else if (PinEinloesen.IsMatch(pfad))
+				else if (RedeemPin.IsMatch(path))
 				{
-					await PinEingeloest(kontext, weiter).ConfigureAwait(false);
+					await PinRedeemed(context, next).ConfigureAwait(false);
 				}
 				else
 				{
-					await weiter().ConfigureAwait(false);
+					await next().ConfigureAwait(false);
 				}
 			});
 			next(app);
 		};
 	}
 
-	private async Task Anmelden(HttpContext kontext, Func<Task> weiter, string basePath)
+	private async Task SignInAsync(HttpContext context, Func<Task> next, string basePath)
 	{
 		// The password in this request is never read here. Only Jellyfin's answer is, to learn who signed in.
 		// That answer has to be readable, so response compression must not kick in.
-		kontext.Request.Headers.Remove("Accept-Encoding");
+		context.Request.Headers.Remove("Accept-Encoding");
 
-		var original = kontext.Response.Body;
-		using var puffer = new MemoryStream();
-		kontext.Response.Body = puffer;
+		var original = context.Response.Body;
+		using var buffer = new MemoryStream();
+		context.Response.Body = buffer;
 		try
 		{
-			await weiter().ConfigureAwait(false);
+			await next().ConfigureAwait(false);
 		}
 		finally
 		{
-			kontext.Response.Body = original;
+			context.Response.Body = original;
 		}
 
-		string? grund = null;
-		if (kontext.Response.StatusCode == StatusCodes.Status200OK)
+		string? reason = null;
+		if (context.Response.StatusCode == StatusCodes.Status200OK)
 		{
 			try
 			{
-				grund = await Pruefen(puffer.ToArray()).ConfigureAwait(false);
+				reason = await Check(buffer.ToArray()).ConfigureAwait(false);
 			}
 			catch (Exception ex)
 			{
@@ -190,7 +190,7 @@ public class LoginGate : IStartupFilter
 				if (_store.AnyMustChange())
 				{
 					_logger.LogError(ex, "Could not check sign-in - refused because password changes are pending");
-					grund = "admin";
+					reason = "admin";
 				}
 				else
 				{
@@ -199,223 +199,223 @@ public class LoginGate : IStartupFilter
 			}
 		}
 
-		if (grund == null)
+		if (reason == null)
 		{
-			puffer.Position = 0;
-			await puffer.CopyToAsync(original).ConfigureAwait(false);
+			buffer.Position = 0;
+			await buffer.CopyToAsync(original).ConfigureAwait(false);
 			return;
 		}
 
-		kontext.Response.Clear();
-		kontext.Response.StatusCode = StatusCodes.Status401Unauthorized;
-		kontext.Response.Headers[MarkerHeader] = "required";
-		kontext.Response.Headers[ReasonHeader] = grund;
-		kontext.Response.Headers["Access-Control-Expose-Headers"] = MarkerHeader + ", " + ReasonHeader;
-		kontext.Response.Headers.CacheControl = "no-store";
-		kontext.Response.ContentType = "text/plain; charset=utf-8";
-		await kontext.Response.WriteAsync(
-			"New password required. Please set it in a browser: " + Links.ChangeUrl(kontext.Request, basePath)).ConfigureAwait(false);
+		context.Response.Clear();
+		context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+		context.Response.Headers[MarkerHeader] = "required";
+		context.Response.Headers[ReasonHeader] = reason;
+		context.Response.Headers["Access-Control-Expose-Headers"] = MarkerHeader + ", " + ReasonHeader;
+		context.Response.Headers.CacheControl = "no-store";
+		context.Response.ContentType = "text/plain; charset=utf-8";
+		await context.Response.WriteAsync(
+			"New password required. Please set it in a browser: " + Links.ChangeUrl(context.Request, basePath)).ConfigureAwait(false);
 	}
 
 	// Returns the reason the sign-in is refused, or null to let it through.
-	private async Task<string?> Pruefen(byte[] antwort)
+	private async Task<string?> Check(byte[] response)
 	{
-		using var doc = JsonDocument.Parse(antwort);
-		var wurzel = doc.RootElement;
-		string? token = Text(wurzel, "AccessToken");
-		if (!TryProp(wurzel, "User", out var benutzerDto) || !Guid.TryParse(Text(benutzerDto, "Id"), out var id))
+		using var doc = JsonDocument.Parse(response);
+		var root = doc.RootElement;
+		string? token = Text(root, "AccessToken");
+		if (!TryProp(root, "User", out var userDto) || !Guid.TryParse(Text(userDto, "Id"), out var id))
 		{
 			throw new InvalidDataException("Sign-in response without user");
 		}
-		var benutzer = _users.GetUserById(id) ?? throw new InvalidDataException("Unknown user in sign-in response");
-		if (Policy.IsGuest(benutzer))
+		var user = _users.GetUserById(id) ?? throw new InvalidDataException("Unknown user in sign-in response");
+		if (Policy.IsGuest(user))
 		{
 			// Guest accounts of MKI Guest Pass have no password; their access is that plugin's business.
 			_enforcer.ForgetGuest(id);
 			return null;
 		}
 
-		string? grund = null;
-		_enforcer.EnforceNoPassword(benutzer);
-		var stand = _store.Get(id);
+		string? reason = null;
+		_enforcer.EnforceNoPassword(user);
+		var userState = _store.Get(id);
 		// During a notice period sign-ins still work; the new session gets a reminder instead.
-		if (stand.MustChange && !_store.InNotice(id))
+		if (userState.MustChange && !_store.InNotice(id))
 		{
 			// Without a password the user cannot set one themselves; the dialog says to ask for a temporary password.
-			grund = Policy.HasNoPassword(benutzer) ? "nopassword" : stand.Reason == "nopassword" ? "temporary" : stand.Reason ?? "admin";
+			reason = Policy.HasNoPassword(user) ? "nopassword" : userState.Reason == "nopassword" ? "temporary" : userState.Reason ?? "admin";
 		}
-		else if (Plugin.Config.ExpiryDays > 0 && Policy.RulesFor(benutzer) != null
+		else if (Plugin.Config.ExpiryDays > 0 && Policy.RulesFor(user) != null
 			&& _store.LastChangedOrBaseline(id).AddDays(Plugin.Config.ExpiryDays) < DateTime.UtcNow)
 		{
-			grund = "expired";
-			_store.Require(id, grund, TimeSpan.Zero);
+			reason = "expired";
+			_store.Require(id, reason, TimeSpan.Zero);
 			await _enforcer.SignOutEverywhere(id).ConfigureAwait(false);
 		}
 
-		if (grund != null)
+		if (reason != null)
 		{
 			if (!string.IsNullOrEmpty(token))
 			{
 				await _sessions.Logout(token).ConfigureAwait(false);
 			}
-			_logger.LogInformation("Sign-in of {User} refused: new password required ({Reason})", benutzer.Username, grund);
+			_logger.LogInformation("Sign-in of {User} refused: new password required ({Reason})", user.Username, reason);
 		}
-		return grund;
+		return reason;
 	}
 
-	private async Task PasswortAendern(HttpContext kontext, Func<Task> weiter, string routenId)
+	private async Task ChangePassword(HttpContext context, Func<Task> next, string routeId)
 	{
 		// Tokens of different users in one request: nobody counts as the caller, so the strictest rules apply.
-		var ids = Benutzer(kontext.Request);
-		User? aufrufer = ids is { Count: 1 } ? _users.GetUserById(ids[0]) : null;
-		bool mehrdeutig = ids == null || ids.Count > 1;
-		Guid zielId = Guid.TryParse(routenId, out var r) ? r
-			: Guid.TryParse(kontext.Request.Query["userId"].ToString(), out var q) ? q
-			: aufrufer?.Id ?? Guid.Empty;
-		var ziel = zielId == Guid.Empty ? null : _users.GetUserById(zielId);
-		if (ziel == null)
+		var ids = User(context.Request);
+		User? caller = ids is { Count: 1 } ? _users.GetUserById(ids[0]) : null;
+		bool ambiguous = ids == null || ids.Count > 1;
+		Guid targetId = Guid.TryParse(routeId, out var r) ? r
+			: Guid.TryParse(context.Request.Query["userId"].ToString(), out var q) ? q
+			: caller?.Id ?? Guid.Empty;
+		var target = targetId == Guid.Empty ? null : _users.GetUserById(targetId);
+		if (target == null)
 		{
-			if (mehrdeutig && (Policy.Configured(Plugin.Config) || _store.AnyMustChange()))
+			if (ambiguous && (Policy.Configured(Plugin.Config) || _store.AnyMustChange()))
 			{
 				// Jellyfin would pick one of the users itself, and that password would go in unchecked.
-				kontext.Response.StatusCode = StatusCodes.Status400BadRequest;
+				context.Response.StatusCode = StatusCodes.Status400BadRequest;
 				return;
 			}
-			await weiter().ConfigureAwait(false);
+			await next().ConfigureAwait(false);
 			return;
 		}
 
-		bool selbst = aufrufer?.Id == ziel.Id;
-		bool adminFuerAndere = !selbst && aufrufer != null && Enforcer.IsAdmin(aufrufer);
-		var regeln = adminFuerAndere && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(ziel);
-		bool erfassen = regeln != null || Policy.Configured(Plugin.Config) || _store.MustChange(ziel.Id);
-		if (!erfassen)
+		bool self = caller?.Id == target.Id;
+		bool adminForOthers = !self && caller != null && Enforcer.IsAdmin(caller);
+		var rules = adminForOthers && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(target);
+		bool track = rules != null || Policy.Configured(Plugin.Config) || _store.MustChange(target.Id);
+		if (!track)
 		{
-			await weiter().ConfigureAwait(false);
+			await next().ConfigureAwait(false);
 			return;
 		}
 
-		var (gelesen, rumpf) = await RumpfLesen(kontext.Request).ConfigureAwait(false);
-		if (!gelesen)
+		var (read, body) = await ReadBody(context.Request).ConfigureAwait(false);
+		if (!read)
 		{
 			// Unreadable for us means unchecked: refuse rather than let Jellyfin store an unchecked password.
-			kontext.Response.StatusCode = StatusCodes.Status400BadRequest;
+			context.Response.StatusCode = StatusCodes.Status400BadRequest;
 			return;
 		}
-		if (rumpf != null && Wahr(rumpf.Value, "ResetPassword"))
+		if (body != null && IsTrue(body.Value, "ResetPassword"))
 		{
-			await weiter().ConfigureAwait(false);
-			if (kontext.Response.StatusCode == StatusCodes.Status204NoContent)
+			await next().ConfigureAwait(false);
+			if (context.Response.StatusCode == StatusCodes.Status204NoContent)
 			{
-				_store.MarkEmpty(ziel.Id);
+				_store.MarkEmpty(target.Id);
 			}
 			return;
 		}
 
-		if (regeln != null)
+		if (rules != null)
 		{
-			var fehler = PasswordRules.Check(Feld(rumpf, "NewPw"), ziel.Username, regeln);
-			if (fehler.Count > 0)
+			var error = PasswordRules.Check(Field(body, "NewPw"), target.Username, rules);
+			if (error.Count > 0)
 			{
-				await Ablehnen(kontext, fehler).ConfigureAwait(false);
+				await RejectAsync(context, error).ConfigureAwait(false);
 				return;
 			}
 		}
-		await weiter().ConfigureAwait(false);
-		if (kontext.Response.StatusCode != StatusCodes.Status204NoContent)
+		await next().ConfigureAwait(false);
+		if (context.Response.StatusCode != StatusCodes.Status204NoContent)
 		{
 			return;
 		}
-		if (regeln != null)
+		if (rules != null)
 		{
-			_store.MarkVerified(ziel.Id, regeln);
+			_store.MarkVerified(target.Id, rules);
 		}
 		// A user who sets a different password of their own during the grace time has done what was asked.
-		if (selbst && _store.MustChange(ziel.Id) && Feld(rumpf, "NewPw") != Feld(rumpf, "CurrentPw"))
+		if (self && _store.MustChange(target.Id) && Field(body, "NewPw") != Field(body, "CurrentPw"))
 		{
-			_store.Release(ziel.Id);
+			_store.Release(target.Id);
 		}
 		// A password an administrator set for someone with rules is known to that administrator: the user replaces it
 		// at the next sign-in. An open request stays open in any case.
-		else if (!selbst && !string.IsNullOrEmpty(Feld(rumpf, "NewPw")) && (Policy.RulesFor(ziel) != null || _store.MustChange(ziel.Id)))
+		else if (!self && !string.IsNullOrEmpty(Field(body, "NewPw")) && (Policy.RulesFor(target) != null || _store.MustChange(target.Id)))
 		{
-			_enforcer.RequireOwnPassword(ziel, "temporary");
+			_enforcer.RequireOwnPassword(target, "temporary");
 		}
 	}
 
-	private async Task BenutzerAnlegen(HttpContext kontext, Func<Task> weiter)
+	private async Task CreateUser(HttpContext context, Func<Task> next)
 	{
-		var regeln = Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null;
-		if (regeln == null && !Policy.Configured(Plugin.Config))
+		var rules = Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null;
+		if (rules == null && !Policy.Configured(Plugin.Config))
 		{
-			await weiter().ConfigureAwait(false);
+			await next().ConfigureAwait(false);
 			return;
 		}
-		var (gelesen, rumpf) = await RumpfLesen(kontext.Request).ConfigureAwait(false);
-		if (!gelesen)
+		var (read, body) = await ReadBody(context.Request).ConfigureAwait(false);
+		if (!read)
 		{
-			kontext.Response.StatusCode = StatusCodes.Status400BadRequest;
+			context.Response.StatusCode = StatusCodes.Status400BadRequest;
 			return;
 		}
-		string? passwort = Feld(rumpf, "Password");
-		string? name = Feld(rumpf, "Name");
+		string? password = Field(body, "Password");
+		string? name = Field(body, "Name");
 		// An empty password is the admin's choice; "new users must change" or the user review catch it later.
-		bool pruefen = regeln != null && !string.IsNullOrEmpty(passwort);
-		if (pruefen)
+		bool check = rules != null && !string.IsNullOrEmpty(password);
+		if (check)
 		{
-			var fehler = PasswordRules.Check(passwort, name, regeln!);
-			if (fehler.Count > 0)
+			var error = PasswordRules.Check(password, name, rules!);
+			if (error.Count > 0)
 			{
-				await Ablehnen(kontext, fehler).ConfigureAwait(false);
+				await RejectAsync(context, error).ConfigureAwait(false);
 				return;
 			}
 		}
-		await weiter().ConfigureAwait(false);
-		if (kontext.Response.StatusCode == StatusCodes.Status200OK && name != null && _users.GetUserByName(name) is { } neu)
+		await next().ConfigureAwait(false);
+		if (context.Response.StatusCode == StatusCodes.Status200OK && name != null && _users.GetUserByName(name) is { } created)
 		{
-			if (string.IsNullOrEmpty(passwort))
+			if (string.IsNullOrEmpty(password))
 			{
-				_store.MarkEmpty(neu.Id);
-				_enforcer.EnforceNoPassword(neu);
+				_store.MarkEmpty(created.Id);
+				_enforcer.EnforceNoPassword(created);
 			}
 			else
 			{
-				if (pruefen)
+				if (check)
 				{
-					_store.MarkVerified(neu.Id, regeln!);
+					_store.MarkVerified(created.Id, rules!);
 				}
 				// The administrator chose this password, so a user with rules sets their own at the first sign-in.
-				if (Policy.RulesFor(neu) != null || _store.MustChange(neu.Id))
+				if (Policy.RulesFor(created) != null || _store.MustChange(created.Id))
 				{
-					_enforcer.RequireOwnPassword(neu, "new");
+					_enforcer.RequireOwnPassword(created, "new");
 				}
 			}
 		}
 	}
 
 	// After a PIN reset the password is the PIN, which was readable in a file on the server: users with rules replace it at the next sign-in.
-	private async Task PinEingeloest(HttpContext kontext, Func<Task> weiter)
+	private async Task PinRedeemed(HttpContext context, Func<Task> next)
 	{
-		kontext.Request.Headers.Remove("Accept-Encoding");
-		var original = kontext.Response.Body;
-		using var puffer = new MemoryStream();
-		kontext.Response.Body = puffer;
+		context.Request.Headers.Remove("Accept-Encoding");
+		var original = context.Response.Body;
+		using var buffer = new MemoryStream();
+		context.Response.Body = buffer;
 		try
 		{
-			await weiter().ConfigureAwait(false);
+			await next().ConfigureAwait(false);
 		}
 		finally
 		{
-			kontext.Response.Body = original;
+			context.Response.Body = original;
 		}
 		try
 		{
-			if (kontext.Response.StatusCode == StatusCodes.Status200OK && puffer.Length > 0)
+			if (context.Response.StatusCode == StatusCodes.Status200OK && buffer.Length > 0)
 			{
-				using var doc = JsonDocument.Parse(puffer.ToArray());
-				if (TryProp(doc.RootElement, "UsersReset", out var namen) && namen.ValueKind == JsonValueKind.Array)
+				using var doc = JsonDocument.Parse(buffer.ToArray());
+				if (TryProp(doc.RootElement, "UsersReset", out var names) && names.ValueKind == JsonValueKind.Array)
 				{
-					foreach (var n in namen.EnumerateArray())
+					foreach (var n in names.EnumerateArray())
 					{
 						var user = n.ValueKind == JsonValueKind.String ? _users.GetUserByName(n.GetString()!) : null;
 						if (user != null && (Policy.RulesFor(user) != null || _store.MustChange(user.Id)))
@@ -430,21 +430,21 @@ public class LoginGate : IStartupFilter
 		{
 			_logger.LogWarning(ex, "Could not read the result of a password reset PIN");
 		}
-		puffer.Position = 0;
-		await puffer.CopyToAsync(original).ConfigureAwait(false);
+		buffer.Position = 0;
+		await buffer.CopyToAsync(original).ConfigureAwait(false);
 	}
 
-	private static async Task Ablehnen(HttpContext kontext, IReadOnlyList<string> fehler)
+	private static async Task RejectAsync(HttpContext context, IReadOnlyList<string> error)
 	{
-		kontext.Response.StatusCode = StatusCodes.Status400BadRequest;
-		kontext.Response.ContentType = "text/plain; charset=utf-8";
-		await kontext.Response.WriteAsync(PasswordRules.Describe(fehler)).ConfigureAwait(false);
+		context.Response.StatusCode = StatusCodes.Status400BadRequest;
+		context.Response.ContentType = "text/plain; charset=utf-8";
+		await context.Response.WriteAsync(PasswordRules.Describe(error)).ConfigureAwait(false);
 	}
 
 	// The users behind every token in the request, in Jellyfin's order of preference. API keys belong to no user.
 	// Null when the request carries more tokens than any real client sends.
 	// Null also when the lookup fails: while anyone is blocked, an unknown caller is refused rather than let through.
-	private List<Guid>? Benutzer(HttpRequest request)
+	private List<Guid>? User(HttpRequest request)
 	{
 		try
 		{
@@ -456,10 +456,10 @@ public class LoginGate : IStartupFilter
 			var ids = new List<Guid>();
 			foreach (var token in tokens)
 			{
-				var geraet = _devices.GetDevices(new DeviceQuery { AccessToken = token, Limit = 1 }).Items.FirstOrDefault();
-				if (geraet != null && geraet.UserId != Guid.Empty && !ids.Contains(geraet.UserId))
+				var device = _devices.GetDevices(new DeviceQuery { AccessToken = token, Limit = 1 }).Items.FirstOrDefault();
+				if (device != null && device.UserId != Guid.Empty && !ids.Contains(device.UserId))
 				{
-					ids.Add(geraet.UserId);
+					ids.Add(device.UserId);
 				}
 			}
 			return ids;
@@ -471,126 +471,126 @@ public class LoginGate : IStartupFilter
 		}
 	}
 
-	// Stops once more than "grenze" tokens are found: the caller refuses such a request anyway, and a header packed
+	// Stops once more than "limit" tokens are found: the caller refuses such a request anyway, and a header packed
 	// with thousands of tokens must not cost more than reading it once.
-	internal static List<string> Tokens(HttpRequest request, int grenze)
+	internal static List<string> Tokens(HttpRequest request, int limit)
 	{
 		var tokens = new List<string>();
-		var gesehen = new HashSet<string>(StringComparer.Ordinal);
-		void Dazu(string? token)
+		var seen = new HashSet<string>(StringComparer.Ordinal);
+		void Add(string? token)
 		{
-			if (tokens.Count > grenze)
+			if (tokens.Count > limit)
 			{
 				return;
 			}
-			if (!string.IsNullOrWhiteSpace(token) && gesehen.Add(token))
+			if (!string.IsNullOrWhiteSpace(token) && seen.Add(token))
 			{
 				tokens.Add(token);
 			}
-			string kurz = token?.Trim().Trim('"') ?? string.Empty;
-			if (kurz.Length > 0 && gesehen.Add(kurz))
+			string trimmed = token?.Trim().Trim('"') ?? string.Empty;
+			if (trimmed.Length > 0 && seen.Add(trimmed))
 			{
-				tokens.Add(kurz);
+				tokens.Add(trimmed);
 			}
 		}
-		foreach (var name in SchemaKoepfe)
+		foreach (var name in SchemeHeaders)
 		{
-			var werte = request.Headers[name];
-			foreach (var wert in werte.Append(werte.ToString()))
+			var values = request.Headers[name];
+			foreach (var value in values.Append(values.ToString()))
 			{
-				foreach (var token in TokensAusSchema(wert))
+				foreach (var token in TokensFromSchema(value))
 				{
-					Dazu(token);
+					Add(token);
 				}
 			}
 		}
-		foreach (var name in TokenKoepfe)
+		foreach (var name in TokenHeaders)
 		{
-			var werte = request.Headers[name];
-			foreach (var wert in werte.Append(werte.ToString()))
+			var values = request.Headers[name];
+			foreach (var value in values.Append(values.ToString()))
 			{
-				Dazu(wert);
+				Add(value);
 			}
 		}
 		foreach (var name in TokenParameter)
 		{
-			var werte = request.Query[name];
-			foreach (var wert in werte.Append(werte.ToString()))
+			var values = request.Query[name];
+			foreach (var value in values.Append(values.ToString()))
 			{
-				Dazu(wert);
+				Add(value);
 			}
 		}
 		return tokens;
 	}
 
 	// Every Token value of a "MediaBrowser Client=..., Token=..." header, split like Jellyfin splits it, whatever the scheme.
-	private static IEnumerable<string> TokensAusSchema(string? kopf)
+	private static IEnumerable<string> TokensFromSchema(string? header)
 	{
-		int leer = kopf?.IndexOf(' ') ?? -1;
-		if (kopf == null || leer < 0)
+		int empty = header?.IndexOf(' ') ?? -1;
+		if (header == null || empty < 0)
 		{
 			return Array.Empty<string>();
 		}
 		var tokens = new List<string>();
-		string rest = kopf[(leer + 1)..];
-		bool inAnfuehrung = false;
+		string rest = header[(empty + 1)..];
+		bool inQuotes = false;
 		int start = 0;
-		string schluessel = string.Empty;
+		string key = string.Empty;
 		int i;
-		void Teil(int ende)
+		void AddPart(int end)
 		{
-			if (string.Equals(schluessel.Trim(), "Token", StringComparison.OrdinalIgnoreCase))
+			if (string.Equals(key.Trim(), "Token", StringComparison.OrdinalIgnoreCase))
 			{
-				tokens.Add(WebUtility.UrlDecode(rest[start..ende].Trim('"')));
+				tokens.Add(WebUtility.UrlDecode(rest[start..end].Trim('"')));
 			}
-			schluessel = string.Empty;
+			key = string.Empty;
 		}
 		for (i = 0; i < rest.Length; i++)
 		{
 			char c = rest[i];
 			if (c == '"')
 			{
-				inAnfuehrung = !inAnfuehrung;
+				inQuotes = !inQuotes;
 			}
-			else if (c == ',' && !inAnfuehrung)
+			else if (c == ',' && !inQuotes)
 			{
 				if (start < i)
 				{
-					Teil(i);
+					AddPart(i);
 				}
 				start = i + 1;
 			}
-			else if (c == '=' && !inAnfuehrung)
+			else if (c == '=' && !inQuotes)
 			{
-				schluessel = rest[start..i];
+				key = rest[start..i];
 				start = i + 1;
 			}
 		}
 		if (start < i)
 		{
-			Teil(i);
+			AddPart(i);
 		}
 		return tokens;
 	}
 
 	// (false, _) = body present but not readable as JSON; (true, null) = empty body.
-	private static async Task<(bool Gelesen, JsonElement? Rumpf)> RumpfLesen(HttpRequest request)
+	private static async Task<(bool ReadOk, JsonElement? Body)> ReadBody(HttpRequest request)
 	{
-		if (request.ContentLength > MaxRumpf)
+		if (request.ContentLength > MaxBody)
 		{
 			return (false, null);
 		}
 		request.EnableBuffering();
 		try
 		{
-			var puffer = new char[MaxRumpf + 1];
-			using var leser = new StreamReader(request.Body, Encoding.UTF8, true, 4096, leaveOpen: true);
-			int laenge = await leser.ReadBlockAsync(puffer, 0, puffer.Length).ConfigureAwait(false);
-			if (laenge > MaxRumpf)
+			var buffer = new char[MaxBody + 1];
+			using var reader = new StreamReader(request.Body, Encoding.UTF8, true, 4096, leaveOpen: true);
+			int length = await reader.ReadBlockAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
+			if (length > MaxBody)
 			{
 				return (false, null);
 			}
-			string text = new string(puffer, 0, laenge);
+			string text = new string(buffer, 0, length);
 			if (string.IsNullOrWhiteSpace(text))
 			{
 				return (true, null);
@@ -609,22 +609,22 @@ public class LoginGate : IStartupFilter
 	}
 
 	// Case-insensitive and last one wins, like Jellyfin's own JSON reader, so a duplicated key cannot slip past the check.
-	private static bool TryProp(JsonElement e, string name, out JsonElement wert)
+	private static bool TryProp(JsonElement e, string name, out JsonElement value)
 	{
-		bool gefunden = false;
-		wert = default;
+		bool found = false;
+		value = default;
 		if (e.ValueKind == JsonValueKind.Object)
 		{
 			foreach (var p in e.EnumerateObject())
 			{
 				if (string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
 				{
-					wert = p.Value;
-					gefunden = true;
+					value = p.Value;
+					found = true;
 				}
 			}
 		}
-		return gefunden;
+		return found;
 	}
 
 	// Jellyfin also accepts numbers and booleans where it expects text.
@@ -644,7 +644,7 @@ public class LoginGate : IStartupFilter
 		};
 	}
 
-	private static string? Feld(JsonElement? e, string name) => e == null ? null : Text(e.Value, name);
+	private static string? Field(JsonElement? e, string name) => e == null ? null : Text(e.Value, name);
 
-	private static bool Wahr(JsonElement e, string name) => TryProp(e, name, out var w) && w.ValueKind == JsonValueKind.True;
+	private static bool IsTrue(JsonElement e, string name) => TryProp(e, name, out var w) && w.ValueKind == JsonValueKind.True;
 }

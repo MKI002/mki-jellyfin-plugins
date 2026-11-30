@@ -12,47 +12,47 @@ namespace Jellyfin.Plugin.SeerrBridge.Services;
 
 public class MkiRepository
 {
-	private readonly IApplicationPaths _pfade;
+	private readonly IApplicationPaths _paths;
 
 	private readonly ILogger<MkiRepository> _logger;
 
-	private readonly object _schloss = new object();
+	private readonly object _lock = new object();
 
-	private List<MkiPaket>? _pakete;
+	private List<MkiPackage>? _packages;
 
-	private DateTime _stand = DateTime.MinValue;
+	private DateTime _loadedAt = DateTime.MinValue;
 
-	public MkiRepository(IApplicationPaths pfade, ILogger<MkiRepository> logger)
+	public MkiRepository(IApplicationPaths paths, ILogger<MkiRepository> logger)
 	{
-		_pfade = pfade;
+		_paths = paths;
 		_logger = logger;
 	}
 
-	public IReadOnlyList<MkiPaket> Pakete()
+	public IReadOnlyList<MkiPackage> Packages()
 	{
-		lock (_schloss)
+		lock (_lock)
 		{
-			if (_pakete == null || DateTime.UtcNow - _stand > TimeSpan.FromMinutes(10L))
+			if (_packages == null || DateTime.UtcNow - _loadedAt > TimeSpan.FromMinutes(10L))
 			{
-				_pakete = Einlesen();
-				_stand = DateTime.UtcNow;
+				_packages = Load();
+				_loadedAt = DateTime.UtcNow;
 			}
-			return _pakete;
+			return _packages;
 		}
 	}
 
-	public MkiPaket? Finden(string guid)
+	public MkiPackage? Find(string guid)
 	{
-		return Pakete().FirstOrDefault((MkiPaket p) => string.Equals(p.Guid.Replace("-", string.Empty), guid.Replace("-", string.Empty), StringComparison.OrdinalIgnoreCase));
+		return Packages().FirstOrDefault((MkiPackage p) => string.Equals(p.Guid.Replace("-", string.Empty), guid.Replace("-", string.Empty), StringComparison.OrdinalIgnoreCase));
 	}
 
-	private List<MkiPaket> Einlesen()
+	private List<MkiPackage> Load()
 	{
-		List<MkiPaket> list = new List<MkiPaket>();
+		List<MkiPackage> list = new List<MkiPackage>();
 		string pluginsPath;
 		try
 		{
-			pluginsPath = _pfade.PluginsPath;
+			pluginsPath = _paths.PluginsPath;
 		}
 		catch (Exception)
 		{
@@ -88,9 +88,9 @@ public class MkiRepository
 						string text4 = Path.Combine(text, Path.GetFileName(text3));
 						text3 = (File.Exists(text4) ? text4 : null);
 					}
-					byte[] array = Packen(files, rootElement);
+					byte[] array = BuildZip(files, rootElement);
 					DateTime lastWriteTimeUtc = File.GetLastWriteTimeUtc(files[0]);
-					list.Add(new MkiPaket
+					list.Add(new MkiPackage
 					{
 						Guid = (Text(rootElement, "guid") ?? string.Empty),
 						Name = (Text(rootElement, "name") ?? Path.GetFileName(text)),
@@ -101,17 +101,17 @@ public class MkiRepository
 						Owner = "MKI",
 						TargetAbi = (Text(rootElement, "targetAbi") ?? "12.0.0.0"),
 						Changelog = (Text(rootElement, "changelog") ?? string.Empty),
-						Ordner = text,
-						Bild = text3,
+						Folder = text,
+						Image = text3,
 						Zip = array,
-						Pruefsumme = Convert.ToHexString(MD5.HashData(array)).ToLowerInvariant(),
-						Stand = lastWriteTimeUtc
+						Checksum = Convert.ToHexString(MD5.HashData(array)).ToLowerInvariant(),
+						UpdatedUtc = lastWriteTimeUtc
 					});
 				}
 			}
 			catch (Exception ex2)
 			{
-				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Plugin folder {Ordner} skipped", new object[1] { text });
+				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Plugin folder {Folder} skipped", new object[1] { text });
 			}
 		}
 		return list;
@@ -119,9 +119,9 @@ public class MkiRepository
 
 	// The package gets a fresh meta.json with the plugin's public details only. The installed one is written by
 	// Jellyfin and holds paths of this server.
-	private static readonly string[] Felder = new string[9] { "guid", "name", "overview", "description", "owner", "category", "targetAbi", "version", "changelog" };
+	private static readonly string[] Fields = new string[9] { "guid", "name", "overview", "description", "owner", "category", "targetAbi", "version", "changelog" };
 
-	private static byte[] Packen(string[] dlls, JsonElement meta)
+	private static byte[] BuildZip(string[] dlls, JsonElement meta)
 	{
 		using MemoryStream memoryStream = new MemoryStream();
 		using (ZipArchive destination = new ZipArchive(memoryStream, ZipArchiveMode.Create, leaveOpen: true))
@@ -130,18 +130,18 @@ public class MkiRepository
 			{
 				destination.CreateEntryFromFile(text, Path.GetFileName(text), CompressionLevel.Optimal);
 			}
-			Dictionary<string, string> sauber = new Dictionary<string, string>();
-			foreach (string feld in Felder)
+			Dictionary<string, string> clean = new Dictionary<string, string>();
+			foreach (string field in Fields)
 			{
-				string wert = Text(meta, feld);
-				if (wert != null)
+				string value = Text(meta, field);
+				if (value != null)
 				{
-					sauber[feld] = wert;
+					clean[field] = value;
 				}
 			}
-			ZipArchiveEntry eintrag = destination.CreateEntry("meta.json", CompressionLevel.Optimal);
-			using Stream ziel = eintrag.Open();
-			JsonSerializer.Serialize(ziel, sauber, new JsonSerializerOptions { WriteIndented = true });
+			ZipArchiveEntry entry = destination.CreateEntry("meta.json", CompressionLevel.Optimal);
+			using Stream target = entry.Open();
+			JsonSerializer.Serialize(target, clean, new JsonSerializerOptions { WriteIndented = true });
 		}
 		return memoryStream.ToArray();
 	}

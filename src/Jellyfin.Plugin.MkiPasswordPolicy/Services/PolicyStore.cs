@@ -10,47 +10,47 @@ namespace Jellyfin.Plugin.MkiPasswordPolicy.Services;
 // Per-user state lives in its own file so saving the settings page never overwrites it.
 public class PolicyStore
 {
-	private readonly object _sperre = new();
+	private readonly object _lock = new();
 
 	private readonly ILogger<PolicyStore> _logger;
 
-	private Dictionary<Guid, UserState>? _staende;
+	private Dictionary<Guid, UserState>? _states;
 
 	// Users with an open change request; checked on every request, so kept as a cheap lookup.
-	private volatile HashSet<Guid> _offen = new();
+	private volatile HashSet<Guid> _pending = new();
 
 	public PolicyStore(ILogger<PolicyStore> logger)
 	{
 		_logger = logger;
 	}
 
-	private static string Datei => Path.Combine(Plugin.Instance?.DataFolderPath ?? Path.GetTempPath(), "users.json");
+	private static string FilePath => Path.Combine(Plugin.Instance?.DataFolderPath ?? Path.GetTempPath(), "users.json");
 
 	public UserState Get(Guid userId)
 	{
-		lock (_sperre)
+		lock (_lock)
 		{
-			return Kopie(Laden().GetValueOrDefault(userId) ?? new UserState { UserId = userId });
+			return Copy(Load().GetValueOrDefault(userId) ?? new UserState { UserId = userId });
 		}
 	}
 
 	public bool MustChange(Guid userId)
 	{
 		EnsureLoaded();
-		return _offen.Contains(userId);
+		return _pending.Contains(userId);
 	}
 
 	public bool AnyMustChange()
 	{
 		EnsureLoaded();
-		return _offen.Count > 0;
+		return _pending.Count > 0;
 	}
 
 	// Users with an open change request. The set is replaced on every change, never modified, so it can be handed out.
 	public IReadOnlyCollection<Guid> OpenUsers()
 	{
 		EnsureLoaded();
-		return _offen;
+		return _pending;
 	}
 
 	// True when existing sessions of the user must be refused now.
@@ -66,19 +66,19 @@ public class PolicyStore
 
 	public void Require(Guid userId, string reason, TimeSpan grace, bool notice = false, string? changeUrl = null)
 	{
-		Aendern(userId, s =>
+		Change(userId, s =>
 		{
-			var frist = DateTime.UtcNow + grace;
+			var deadline = DateTime.UtcNow + grace;
 			if (!s.MustChange)
 			{
 				s.RequiredSinceUtc = DateTime.UtcNow;
-				s.EnforceAfterUtc = frist;
+				s.EnforceAfterUtc = deadline;
 				s.Notice = notice;
 			}
-			else if (s.EnforceAfterUtc != null && frist < s.EnforceAfterUtc)
+			else if (s.EnforceAfterUtc != null && deadline < s.EnforceAfterUtc)
 			{
 				// A second request can only bring the deadline forward, never push it back.
-				s.EnforceAfterUtc = frist;
+				s.EnforceAfterUtc = deadline;
 				s.Notice = s.Notice && notice;
 			}
 			s.MustChange = true;
@@ -90,7 +90,7 @@ public class PolicyStore
 	// Blocks the user right away, ending any notice period or grace time.
 	public void RequireNow(Guid userId, string reason)
 	{
-		Aendern(userId, s =>
+		Change(userId, s =>
 		{
 			s.RequiredSinceUtc ??= DateTime.UtcNow;
 			s.EnforceAfterUtc = DateTime.UtcNow;
@@ -105,7 +105,7 @@ public class PolicyStore
 	{
 		if (MustChange(userId) && Get(userId).Reason == "nopassword")
 		{
-			Aendern(userId, s => s.Reason = "temporary");
+			Change(userId, s => s.Reason = "temporary");
 		}
 	}
 
@@ -125,7 +125,7 @@ public class PolicyStore
 
 	public void Release(Guid userId)
 	{
-		Aendern(userId, s =>
+		Change(userId, s =>
 		{
 			s.MustChange = false;
 			s.Reason = null;
@@ -139,7 +139,7 @@ public class PolicyStore
 	// Any password change: the new password is unchecked until a checked path says otherwise.
 	public void MarkChanged(Guid userId)
 	{
-		Aendern(userId, s =>
+		Change(userId, s =>
 		{
 			s.LastChangedUtc = DateTime.UtcNow;
 			s.VerifiedRules = null;
@@ -149,17 +149,17 @@ public class PolicyStore
 
 	public void RestartClock(Guid userId)
 	{
-		Aendern(userId, s => s.LastChangedUtc = DateTime.UtcNow);
+		Change(userId, s => s.LastChangedUtc = DateTime.UtcNow);
 	}
 
 	public void MarkVerified(Guid userId, RuleSnapshot rules)
 	{
-		Aendern(userId, s => s.VerifiedRules = rules);
+		Change(userId, s => s.VerifiedRules = rules);
 	}
 
 	public void MarkEmpty(Guid userId)
 	{
-		Aendern(userId, s =>
+		Change(userId, s =>
 		{
 			s.VerifiedRules = null;
 			s.KnownEmpty = true;
@@ -171,12 +171,12 @@ public class PolicyStore
 	// Users without a known change date count from the first time the plugin saw them, so expiry never hits everyone at once after install.
 	public DateTime LastChangedOrBaseline(Guid userId)
 	{
-		lock (_sperre)
+		lock (_lock)
 		{
-			var s = Laden().GetValueOrDefault(userId);
-			if (s?.LastChangedUtc is DateTime bekannt)
+			var s = Load().GetValueOrDefault(userId);
+			if (s?.LastChangedUtc is DateTime known)
 			{
-				return bekannt;
+				return known;
 			}
 		}
 		RestartClock(userId);
@@ -185,75 +185,75 @@ public class PolicyStore
 
 	public void Remove(Guid userId)
 	{
-		lock (_sperre)
+		lock (_lock)
 		{
-			if (Laden().Remove(userId))
+			if (Load().Remove(userId))
 			{
-				_offen = _staende!.Values.Where(x => x.MustChange).Select(x => x.UserId).ToHashSet();
-				Speichern();
+				_pending = _states!.Values.Where(x => x.MustChange).Select(x => x.UserId).ToHashSet();
+				Save();
 			}
 		}
 	}
 
-	private void Aendern(Guid userId, Action<UserState> aenderung)
+	private void Change(Guid userId, Action<UserState> change)
 	{
-		lock (_sperre)
+		lock (_lock)
 		{
-			var staende = Laden();
-			if (!staende.TryGetValue(userId, out var s))
+			var states = Load();
+			if (!states.TryGetValue(userId, out var s))
 			{
 				s = new UserState { UserId = userId };
-				staende[userId] = s;
+				states[userId] = s;
 			}
-			aenderung(s);
-			_offen = staende.Values.Where(x => x.MustChange).Select(x => x.UserId).ToHashSet();
-			Speichern();
+			change(s);
+			_pending = states.Values.Where(x => x.MustChange).Select(x => x.UserId).ToHashSet();
+			Save();
 		}
 	}
 
 	private void EnsureLoaded()
 	{
-		if (_staende == null)
+		if (_states == null)
 		{
-			lock (_sperre)
+			lock (_lock)
 			{
-				Laden();
+				Load();
 			}
 		}
 	}
 
-	private Dictionary<Guid, UserState> Laden()
+	private Dictionary<Guid, UserState> Load()
 	{
-		if (_staende != null)
+		if (_states != null)
 		{
-			return _staende;
+			return _states;
 		}
 		try
 		{
-			if (File.Exists(Datei))
+			if (File.Exists(FilePath))
 			{
-				var liste = JsonSerializer.Deserialize<List<UserState>>(File.ReadAllText(Datei)) ?? new List<UserState>();
-				_staende = liste.ToDictionary(s => s.UserId);
-				_offen = liste.Where(s => s.MustChange).Select(s => s.UserId).ToHashSet();
-				return _staende;
+				var list = JsonSerializer.Deserialize<List<UserState>>(File.ReadAllText(FilePath)) ?? new List<UserState>();
+				_states = list.ToDictionary(s => s.UserId);
+				_pending = list.Where(s => s.MustChange).Select(s => s.UserId).ToHashSet();
+				return _states;
 			}
 		}
 		catch (Exception ex)
 		{
-			_logger.LogError(ex, "Could not read user states from {File} - starting empty", Datei);
+			_logger.LogError(ex, "Could not read user states from {File} - starting empty", FilePath);
 		}
-		_staende = new Dictionary<Guid, UserState>();
-		return _staende;
+		_states = new Dictionary<Guid, UserState>();
+		return _states;
 	}
 
-	private void Speichern()
+	private void Save()
 	{
 		try
 		{
-			Directory.CreateDirectory(Path.GetDirectoryName(Datei)!);
-			string tmp = Datei + ".tmp";
-			File.WriteAllText(tmp, JsonSerializer.Serialize(_staende!.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
-			File.Move(tmp, Datei, overwrite: true);
+			Directory.CreateDirectory(Path.GetDirectoryName(FilePath)!);
+			string tmp = FilePath + ".tmp";
+			File.WriteAllText(tmp, JsonSerializer.Serialize(_states!.Values.ToList(), new JsonSerializerOptions { WriteIndented = true }));
+			File.Move(tmp, FilePath, overwrite: true);
 		}
 		catch (Exception ex)
 		{
@@ -261,7 +261,7 @@ public class PolicyStore
 		}
 	}
 
-	private static UserState Kopie(UserState s) => new()
+	private static UserState Copy(UserState s) => new()
 	{
 		UserId = s.UserId,
 		MustChange = s.MustChange,

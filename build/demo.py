@@ -39,12 +39,12 @@ FONTS = [
 ]
 
 # Plugin web files a settings page loads from the server, served from the demo instead: (source, published path, patch).
-# Media Hero's preview draws images through bildUrl; the demo hands it drawn artwork, since there is no library.
-BILDURL = "function bildUrl(item, art, breite) {\n"
+# Media Hero's preview draws images through imageUrl; the demo hands it drawn artwork, since there is no library.
+IMAGE_URL = "function imageUrl(item, kind, width) {\n"
 STATIC = {
     "Jellyfin.Plugin.MediaHero": [
         ("Web/mediahero.js", "MediaHero/client.js",
-         (BILDURL, BILDURL + "    if (window.MkiDemo && MkiDemo.image) return MkiDemo.image(item, art, breite);\n")),
+         (IMAGE_URL, IMAGE_URL + "    if (window.MkiDemo && MkiDemo.image) return MkiDemo.image(item, kind, width);\n")),
         ("Web/mediahero.css", "MediaHero/client.css", None),
     ],
     "Jellyfin.Plugin.MkiPasswordPolicy": [

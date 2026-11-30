@@ -14,10 +14,10 @@ namespace Jellyfin.Plugin.MediaHero.Services;
 public class JellyseerrClient
 {
 	// Discover pages are a few kilobytes; anything far bigger is not Seerr.
-	private const int MaxAntwort = 4 * 1024 * 1024;
+	private const int MaxResponse = 4 * 1024 * 1024;
 
 	// Its own client: no redirects (the API key would follow them to wherever they point) and no cookie jar.
-	private static readonly HttpClient Netz = new HttpClient(new SocketsHttpHandler
+	private static readonly HttpClient SharedHttp = new HttpClient(new SocketsHttpHandler
 	{
 		AllowAutoRedirect = false,
 		UseCookies = false,
@@ -25,13 +25,13 @@ public class JellyseerrClient
 	})
 	{
 		Timeout = TimeSpan.FromSeconds(15L),
-		MaxResponseContentBufferSize = MaxAntwort
+		MaxResponseContentBufferSize = MaxResponse
 	};
 
 	// Pages are the same for every user, so each one is fetched once for all of them.
-	private static readonly TimeSpan Haltbar = TimeSpan.FromMinutes(10);
+	private static readonly TimeSpan CacheLifetime = TimeSpan.FromMinutes(10);
 
-	private readonly ConcurrentDictionary<string, (DateTime Geholt, IReadOnlyList<TrendEntry> Eintraege)> _seiten = new ConcurrentDictionary<string, (DateTime, IReadOnlyList<TrendEntry>)>();
+	private readonly ConcurrentDictionary<string, (DateTime FetchedAt, IReadOnlyList<TrendEntry> Entries)> _pageCache = new ConcurrentDictionary<string, (DateTime, IReadOnlyList<TrendEntry>)>();
 
 	private readonly ILogger<JellyseerrClient> _logger;
 
@@ -40,48 +40,48 @@ public class JellyseerrClient
 		_logger = logger;
 	}
 
-	public async Task<IReadOnlyList<TrendEntry>> SeiteAsync(string baseUrl, string apiKey, string route, int seite, CancellationToken ct)
+	public async Task<IReadOnlyList<TrendEntry>> PageAsync(string baseUrl, string apiKey, string route, int page, CancellationToken ct)
 	{
 		if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey)
-			|| !Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out Uri basis) || (basis.Scheme != Uri.UriSchemeHttp && basis.Scheme != Uri.UriSchemeHttps))
+			|| !Uri.TryCreate(baseUrl.Trim(), UriKind.Absolute, out Uri baseUri) || (baseUri.Scheme != Uri.UriSchemeHttp && baseUri.Scheme != Uri.UriSchemeHttps))
 		{
 			return Array.Empty<TrendEntry>();
 		}
 		string text = (route.Contains('?', StringComparison.Ordinal) ? "&" : "?");
-		string requestUri = baseUrl.Trim().TrimEnd('/') + route + text + "page=" + seite.ToString(CultureInfo.InvariantCulture);
-		if (_seiten.TryGetValue(requestUri, out var gemerkt) && DateTime.UtcNow - gemerkt.Geholt < Haltbar)
+		string requestUri = baseUrl.Trim().TrimEnd('/') + route + text + "page=" + page.ToString(CultureInfo.InvariantCulture);
+		if (_pageCache.TryGetValue(requestUri, out var cached) && DateTime.UtcNow - cached.FetchedAt < CacheLifetime)
 		{
-			return gemerkt.Eintraege;
+			return cached.Entries;
 		}
-		if (_seiten.Count > 500)
+		if (_pageCache.Count > 500)
 		{
-			_seiten.Clear();
+			_pageCache.Clear();
 		}
 		try
 		{
 			{
 				using HttpRequestMessage request = new HttpRequestMessage(HttpMethod.Get, requestUri);
 				request.Headers.Add("X-Api-Key", apiKey);
-				using HttpResponseMessage response = await Netz.SendAsync(request, ct).ConfigureAwait(continueOnCapturedContext: false);
+				using HttpResponseMessage response = await SharedHttp.SendAsync(request, ct).ConfigureAwait(continueOnCapturedContext: false);
 				if (!response.IsSuccessStatusCode)
 				{
 					LoggerExtensions.LogWarning((ILogger)(object)_logger, "Seerr answered {Route} (page {Page}) with {Code}", new object[3]
 					{
 						route,
-						seite,
+						page,
 						(int)response.StatusCode
 					});
 					return Array.Empty<TrendEntry>();
 				}
-				if (response.Content.Headers.ContentLength > MaxAntwort)
+				if (response.Content.Headers.ContentLength > MaxResponse)
 				{
-					LoggerExtensions.LogWarning((ILogger)(object)_logger, "Seerr answered {Route} (page {Page}) with an oversized response", new object[2] { route, seite });
+					LoggerExtensions.LogWarning((ILogger)(object)_logger, "Seerr answered {Route} (page {Page}) with an oversized response", new object[2] { route, page });
 					return Array.Empty<TrendEntry>();
 				}
 				IReadOnlyList<TrendEntry> result;
 				// Already read in full by the client, which refuses anything above MaxResponseContentBufferSize.
-				byte[] rumpf = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
-				await using (Stream stream = new MemoryStream(rumpf, writable: false))
+				byte[] body = await response.Content.ReadAsByteArrayAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+				await using (Stream stream = new MemoryStream(body, writable: false))
 				{
 					using JsonDocument jsonDocument = await JsonDocument.ParseAsync(stream, default(JsonDocumentOptions), ct).ConfigureAwait(continueOnCapturedContext: false);
 					if (!jsonDocument.RootElement.TryGetProperty("results", out var value) || value.ValueKind != JsonValueKind.Array)
@@ -112,7 +112,7 @@ public class JellyseerrClient
 						result = list;
 					}
 				}
-				_seiten[requestUri] = (DateTime.UtcNow, result);
+				_pageCache[requestUri] = (DateTime.UtcNow, result);
 				return result;
 			}
 		}
@@ -122,9 +122,9 @@ public class JellyseerrClient
 		}
 		catch (Exception ex2) when (ex2 is not OperationCanceledException || !ct.IsCancellationRequested)
 		{
-			LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Seerr ({Route}, page {Page}) unreachable", new object[2] { route, seite });
+			LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Seerr ({Route}, page {Page}) unreachable", new object[2] { route, page });
 			// Remembered as empty for a minute, so an unreachable Seerr costs one timeout per minute, not one per user.
-			_seiten[requestUri] = (DateTime.UtcNow - Haltbar + TimeSpan.FromMinutes(1), Array.Empty<TrendEntry>());
+			_pageCache[requestUri] = (DateTime.UtcNow - CacheLifetime + TimeSpan.FromMinutes(1), Array.Empty<TrendEntry>());
 			return Array.Empty<TrendEntry>();
 		}
 		throw null;

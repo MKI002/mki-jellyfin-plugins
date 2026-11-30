@@ -40,14 +40,14 @@ public class SeerrBridgeController : ControllerBase
 	private readonly INetworkManager _network;
 
 	// TMDB poster paths look like "/abc123.jpg"; anything else is not put into a page.
-	private static readonly Regex PosterPfad = new Regex("^/[A-Za-z0-9._-]{1,200}$", RegexOptions.Compiled);
+	private static readonly Regex PosterPath = new Regex("^/[A-Za-z0-9._-]{1,200}$", RegexOptions.Compiled);
 
 	// Per user: the last single sign-on, and the requests of the last hour.
-	private static readonly ConcurrentDictionary<Guid, DateTime> LetzteAnmeldung = new ConcurrentDictionary<Guid, DateTime>();
+	private static readonly ConcurrentDictionary<Guid, DateTime> LastSignIn = new ConcurrentDictionary<Guid, DateTime>();
 
-	private static readonly ConcurrentDictionary<Guid, Queue<DateTime>> LetzteAnfragen = new ConcurrentDictionary<Guid, Queue<DateTime>>();
+	private static readonly ConcurrentDictionary<Guid, Queue<DateTime>> RecentRequests = new ConcurrentDictionary<Guid, Queue<DateTime>>();
 
-	private const int AnfragenProStunde = 30;
+	private const int RequestsPerHour = 30;
 
 	public SeerrBridgeController(SeerrClient seerr, IUserManager userManager, ILogger<SeerrBridgeController> logger, MkiRepository repo, INetworkManager network)
 	{
@@ -69,7 +69,7 @@ public class SeerrBridgeController : ControllerBase
 		PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 		((ControllerBase)this).Response.Headers.CacheControl = ("private, max-age=30");
 		((ControllerBase)this).Response.Headers.Vary = ("Authorization");
-		string url = SeerrClient.WebAdresse(pluginConfiguration.PublicUrl);
+		string url = SeerrClient.WebAddress(pluginConfiguration.PublicUrl);
 		return (ActionResult)new JsonResult((object)new
 		{
 			enabled = (pluginConfiguration.Enabled && !string.IsNullOrEmpty(url)),
@@ -77,8 +77,8 @@ public class SeerrBridgeController : ControllerBase
 			label = (pluginConfiguration.Label ?? string.Empty).Trim(),
 			showInHeader = pluginConfiguration.ShowInHeader,
 			showInDrawer = pluginConfiguration.ShowInDrawer,
-			search = (pluginConfiguration.EnableSearch && SeerrClient.Eingerichtet),
-			allowRequests = (pluginConfiguration.AllowRequests && SeerrClient.Eingerichtet),
+			search = (pluginConfiguration.EnableSearch && SeerrClient.Configured),
+			allowRequests = (pluginConfiguration.AllowRequests && SeerrClient.Configured),
 			hideAvailable = pluginConfiguration.HideAvailable,
 			sso = pluginConfiguration.EnableSso,
 			limit = Math.Clamp(pluginConfiguration.SearchLimit, 1, 40)
@@ -97,10 +97,10 @@ public class SeerrBridgeController : ControllerBase
 				items = Array.Empty<object>()
 			});
 		}
-		IEnumerable<SeerrTreffer> source = await _seerr.SuchenAsync(q, ct).ConfigureAwait(continueOnCapturedContext: false);
+		IEnumerable<SeerrResult> source = await _seerr.SearchAsync(q, ct).ConfigureAwait(continueOnCapturedContext: false);
 		if (c.HideAvailable)
 		{
-			source = source.Where((SeerrTreffer t) => t.Status != "vorhanden");
+			source = source.Where((SeerrResult t) => t.Status != "available");
 		}
 		return (ActionResult)new JsonResult((object)new
 		{
@@ -111,18 +111,18 @@ public class SeerrBridgeController : ControllerBase
 					mediaType = t.MediaType,
 					title = t.Title,
 					year = t.Year,
-					poster = ((t.PosterPath == null || !PosterPfad.IsMatch(t.PosterPath)) ? null : ("https://image.tmdb.org/t/p/w300" + t.PosterPath)),
+					poster = ((t.PosterPath == null || !PosterPath.IsMatch(t.PosterPath)) ? null : ("https://image.tmdb.org/t/p/w300" + t.PosterPath)),
 					overview = t.Overview,
 					rating = Math.Round(t.Rating, 1),
 					status = t.Status,
-					requestable = (c.AllowRequests && t.Status == "neu")
+					requestable = (c.AllowRequests && t.Status == "new")
 				}).ToList()
 		});
 	}
 
 	[HttpPost("request")]
 	[Authorize]
-	public async Task<ActionResult> Anfragen([FromBody] AnfrageRumpf rumpf, CancellationToken ct)
+	public async Task<ActionResult> SendRequest([FromBody] RequestBody body, CancellationToken ct)
 	{
 		PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 		if (!pluginConfiguration.Enabled || !pluginConfiguration.AllowRequests)
@@ -133,8 +133,8 @@ public class SeerrBridgeController : ControllerBase
 				text = "Requests are disabled"
 			});
 		}
-		Guid nutzer = NutzerId();
-		if (nutzer == Guid.Empty || rumpf == null)
+		Guid user = UserId();
+		if (user == Guid.Empty || body == null)
 		{
 			return (ActionResult)new JsonResult((object)new
 			{
@@ -142,7 +142,7 @@ public class SeerrBridgeController : ControllerBase
 				text = "no signed-in account"
 			});
 		}
-		if (!AnfrageErlaubt(nutzer))
+		if (!RequestAllowed(user))
 		{
 			return (ActionResult)new JsonResult((object)new
 			{
@@ -150,24 +150,24 @@ public class SeerrBridgeController : ControllerBase
 				text = "Too many requests in the last hour. Please try again later."
 			});
 		}
-		var (ok, text) = await _seerr.AnfragenAsync(rumpf.MediaType, rumpf.TmdbId, nutzer, ct).ConfigureAwait(continueOnCapturedContext: false);
+		var (ok, text) = await _seerr.RequestAsync(body.MediaType, body.TmdbId, user, ct).ConfigureAwait(continueOnCapturedContext: false);
 		return (ActionResult)new JsonResult((object)new { ok, text });
 	}
 
-	private static bool AnfrageErlaubt(Guid nutzer)
+	private static bool RequestAllowed(Guid user)
 	{
-		Queue<DateTime> liste = LetzteAnfragen.GetOrAdd(nutzer, (Guid _) => new Queue<DateTime>());
-		lock (liste)
+		Queue<DateTime> list = RecentRequests.GetOrAdd(user, (Guid _) => new Queue<DateTime>());
+		lock (list)
 		{
-			while (liste.Count > 0 && DateTime.UtcNow - liste.Peek() > TimeSpan.FromHours(1))
+			while (list.Count > 0 && DateTime.UtcNow - list.Peek() > TimeSpan.FromHours(1))
 			{
-				liste.Dequeue();
+				list.Dequeue();
 			}
-			if (liste.Count >= AnfragenProStunde)
+			if (list.Count >= RequestsPerHour)
 			{
 				return false;
 			}
-			liste.Enqueue(DateTime.UtcNow);
+			list.Enqueue(DateTime.UtcNow);
 			return true;
 		}
 	}
@@ -180,9 +180,9 @@ public class SeerrBridgeController : ControllerBase
 	{
 		PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 		((ControllerBase)this).Response.Headers.CacheControl = ("no-store");
-		HttpRequest anfrage = ((ControllerBase)this).Request;
-		if (anfrage.Query.ContainsKey("ApiKey") || anfrage.Query.ContainsKey("api_key")
-			|| string.Equals(anfrage.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
+		HttpRequest request = ((ControllerBase)this).Request;
+		if (request.Query.ContainsKey("ApiKey") || request.Query.ContainsKey("api_key")
+			|| string.Equals(request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
 		{
 			return (ActionResult)(object)((ControllerBase)this).StatusCode(403);
 		}
@@ -194,8 +194,8 @@ public class SeerrBridgeController : ControllerBase
 				text = "disabled"
 			});
 		}
-		string text = Benutzername();
-		Guid guid = NutzerId();
+		string text = Username();
+		Guid guid = UserId();
 		if (string.IsNullOrEmpty(text) || guid == Guid.Empty)
 		{
 			return (ActionResult)new JsonResult((object)new
@@ -205,8 +205,8 @@ public class SeerrBridgeController : ControllerBase
 			});
 		}
 		// Each sign-on issues a new Jellyfin token for Seerr, so one every few seconds per user is plenty.
-		DateTime jetzt = DateTime.UtcNow;
-		if (LetzteAnmeldung.TryGetValue(guid, out DateTime zuletzt) && jetzt - zuletzt < TimeSpan.FromSeconds(10))
+		DateTime now = DateTime.UtcNow;
+		if (LastSignIn.TryGetValue(guid, out DateTime last) && now - last < TimeSpan.FromSeconds(10))
 		{
 			return (ActionResult)new JsonResult((object)new
 			{
@@ -214,9 +214,9 @@ public class SeerrBridgeController : ControllerBase
 				text = "too soon"
 			});
 		}
-		LetzteAnmeldung[guid] = jetzt;
-		string bereich = KeksBereich(pluginConfiguration);
-		if (string.IsNullOrEmpty(bereich))
+		LastSignIn[guid] = now;
+		string domain = CookieDomainFor(pluginConfiguration);
+		if (string.IsNullOrEmpty(domain))
 		{
 			return (ActionResult)new JsonResult((object)new
 			{
@@ -224,8 +224,8 @@ public class SeerrBridgeController : ControllerBase
 				text = "Jellyfin and Seerr do not share a common domain"
 			});
 		}
-		string ausweis = SsoBruecke.Ausstellen(guid, text);
-		var (flag, text2, text3) = await _seerr.AnmeldenAsync(text, ausweis, ct).ConfigureAwait(continueOnCapturedContext: false);
+		string ticket = SsoBridge.Issue(guid, text);
+		var (flag, text2, text3) = await _seerr.SignInAsync(text, ticket, ct).ConfigureAwait(continueOnCapturedContext: false);
 		if (!flag || text2 == null)
 		{
 			return (ActionResult)new JsonResult((object)new
@@ -253,10 +253,10 @@ public class SeerrBridgeController : ControllerBase
 				sameSite = "Strict";
 			}
 		}
-		list.Add("Domain=" + bereich);
+		list.Add("Domain=" + domain);
 		list.Add("HttpOnly");
 		list.Add("SameSite=" + sameSite);
-		if (SeerrClient.WebAdresse(pluginConfiguration.PublicUrl).StartsWith("https://", StringComparison.OrdinalIgnoreCase) && SeiteSicher())
+		if (SeerrClient.WebAddress(pluginConfiguration.PublicUrl).StartsWith("https://", StringComparison.OrdinalIgnoreCase) && PageIsSecure())
 		{
 			list.Add("Secure");
 		}
@@ -265,11 +265,11 @@ public class SeerrBridgeController : ControllerBase
 		{
 			ok = true,
 			text = "signed in",
-			domain = bereich
+			domain = domain
 		});
 	}
 
-	private string? KeksBereich(PluginConfiguration c)
+	private string? CookieDomainFor(PluginConfiguration c)
 	{
 		//IL_001f: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0024: Unknown result type (might be due to invalid IL or missing references)
@@ -282,7 +282,7 @@ public class SeerrBridgeController : ControllerBase
 		string host3;
 		try
 		{
-			host3 = new Uri(SeerrClient.WebAdresse(c.PublicUrl)).Host;
+			host3 = new Uri(SeerrClient.WebAddress(c.PublicUrl)).Host;
 		}
 		catch (UriFormatException)
 		{
@@ -310,7 +310,7 @@ public class SeerrBridgeController : ControllerBase
 		return "." + string.Join('.', list);
 	}
 
-	private Guid NutzerId()
+	private Guid UserId()
 	{
 		if (!Guid.TryParse(PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "Jellyfin-UserId") ?? PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"), out var result))
 		{
@@ -323,13 +323,13 @@ public class SeerrBridgeController : ControllerBase
 	[Authorize(Policy = "RequiresElevation")]
 	public async Task<ActionResult> Check(CancellationToken ct)
 	{
-		var (ok, text) = await _seerr.PruefenAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+		var (ok, text) = await _seerr.CheckAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
 		return (ActionResult)new JsonResult((object)new { ok, text });
 	}
 
 	// Whether the browser page that asked uses https. Behind a TLS proxy Jellyfin itself may only see http, the
 	// browser's Origin header still tells.
-	private bool SeiteSicher()
+	private bool PageIsSecure()
 	{
 		HttpRequest request = ((ControllerBase)this).Request;
 		return request.IsHttps || request.Headers.Origin.ToString().StartsWith("https://", StringComparison.OrdinalIgnoreCase);
@@ -337,20 +337,20 @@ public class SeerrBridgeController : ControllerBase
 
 	// The plugin repository answers only inside the home network: from the internet nobody can list or download
 	// what is installed here.
-	private bool ImHeimnetz()
+	private bool InHomeNetwork()
 	{
 		try
 		{
 			IPAddress ip = ((ControllerBase)this).HttpContext.GetNormalizedRemoteIP();
-			if (!Lokal(ip))
+			if (!Local(ip))
 			{
 				return false;
 			}
 			// Behind a reverse proxy Jellyfin does not know (no known proxies set), the proxy's own address looks
 			// local although the caller is not. Every address the proxy passed on must be local too.
-			foreach (string adresse in Weitergeleitet(((ControllerBase)this).Request))
+			foreach (string address in Forwarded(((ControllerBase)this).Request))
 			{
-				if (!IPAddress.TryParse(adresse, out IPAddress? weiter) || !Lokal(weiter))
+				if (!IPAddress.TryParse(address, out IPAddress? next) || !Local(next))
 				{
 					return false;
 				}
@@ -363,56 +363,56 @@ public class SeerrBridgeController : ControllerBase
 		}
 	}
 
-	private bool Lokal(IPAddress ip)
+	private bool Local(IPAddress ip)
 	{
 		return IPAddress.IsLoopback(ip) || _network.IsInLocalNetwork(ip);
 	}
 
-	private static IEnumerable<string> Weitergeleitet(HttpRequest request)
+	private static IEnumerable<string> Forwarded(HttpRequest request)
 	{
-		foreach (string kopf in new[] { "X-Forwarded-For", "X-Real-IP" })
+		foreach (string header in new[] { "X-Forwarded-For", "X-Real-IP" })
 		{
-			foreach (string? wert in request.Headers[kopf])
+			foreach (string? value in request.Headers[header])
 			{
-				foreach (string teil in (wert ?? string.Empty).Split(','))
+				foreach (string part in (value ?? string.Empty).Split(','))
 				{
-					if (teil.Trim().Length > 0)
+					if (part.Trim().Length > 0)
 					{
-						yield return OhnePort(teil.Trim());
+						yield return WithoutPort(part.Trim());
 					}
 				}
 			}
 		}
-		foreach (string? wert in request.Headers["Forwarded"])
+		foreach (string? value in request.Headers["Forwarded"])
 		{
-			foreach (string teil in (wert ?? string.Empty).Split(',', ';'))
+			foreach (string part in (value ?? string.Empty).Split(',', ';'))
 			{
-				string t = teil.Trim();
+				string t = part.Trim();
 				if (t.StartsWith("for=", StringComparison.OrdinalIgnoreCase))
 				{
-					yield return OhnePort(t.Substring(4).Trim('"'));
+					yield return WithoutPort(t.Substring(4).Trim('"'));
 				}
 			}
 		}
 	}
 
 	// "1.2.3.4:5678" and "[2001:db8::1]:443" become the bare address; a bare IPv6 address stays as it is.
-	private static string OhnePort(string adresse)
+	private static string WithoutPort(string address)
 	{
-		if (adresse.StartsWith('['))
+		if (address.StartsWith('['))
 		{
-			int zu = adresse.IndexOf(']');
-			return zu > 0 ? adresse.Substring(1, zu - 1) : adresse;
+			int close = address.IndexOf(']');
+			return close > 0 ? address.Substring(1, close - 1) : address;
 		}
-		int doppelpunkt = adresse.IndexOf(':');
-		return doppelpunkt > 0 && doppelpunkt == adresse.LastIndexOf(':') ? adresse.Substring(0, doppelpunkt) : adresse;
+		int colon = address.IndexOf(':');
+		return colon > 0 && colon == address.LastIndexOf(':') ? address.Substring(0, colon) : address;
 	}
 
 	[HttpGet("repository.json")]
 	[AllowAnonymous]
 	public ActionResult Repository()
 	{
-		if (!ImHeimnetz())
+		if (!InHomeNetwork())
 		{
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
@@ -423,8 +423,8 @@ public class SeerrBridgeController : ControllerBase
 		//IL_007a: Expected O, but got Unknown
 		string scheme = ((ControllerBase)this).Request.Scheme;
 		HostString host = ((ControllerBase)this).Request.Host;
-		string basis = scheme + "://" + host.Value + "/SeerrBridge/repository/";
-		var list = (from p in _repo.Pakete()
+		string packageBase = scheme + "://" + host.Value + "/SeerrBridge/repository/";
+		var list = (from p in _repo.Packages()
 			select new
 			{
 				guid = p.Guid,
@@ -441,9 +441,9 @@ public class SeerrBridgeController : ControllerBase
 						version = p.Version,
 						changelog = p.Changelog,
 						targetAbi = p.TargetAbi,
-						sourceUrl = basis + p.Guid + "/" + p.Version + ".zip",
-						checksum = p.Pruefsumme,
-						timestamp = p.Stand.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
+						sourceUrl = packageBase + p.Guid + "/" + p.Version + ".zip",
+						checksum = p.Checksum,
+						timestamp = p.UpdatedUtc.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", CultureInfo.InvariantCulture)
 					}
 				}
 			}).ToList();
@@ -453,36 +453,36 @@ public class SeerrBridgeController : ControllerBase
 
 	[HttpGet("repository/{guid}/logo.png")]
 	[AllowAnonymous]
-	public ActionResult RepositoryBild(string guid)
+	public ActionResult RepositoryImage(string guid)
 	{
-		if (!ImHeimnetz())
+		if (!InHomeNetwork())
 		{
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
 		//IL_003f: Unknown result type (might be due to invalid IL or missing references)
-		MkiPaket mkiPaket = _repo.Finden(guid);
-		if (mkiPaket?.Bild == null || !System.IO.File.Exists(mkiPaket.Bild))
+		MkiPackage mkiPackage = _repo.Find(guid);
+		if (mkiPackage?.Image == null || !System.IO.File.Exists(mkiPackage.Image))
 		{
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
 		((ControllerBase)this).Response.Headers.CacheControl = ("public, max-age=3600");
-		return (ActionResult)(object)((ControllerBase)this).PhysicalFile(mkiPaket.Bild, "image/png");
+		return (ActionResult)(object)((ControllerBase)this).PhysicalFile(mkiPackage.Image, "image/png");
 	}
 
 	[HttpGet("repository/{guid}/{version}.zip")]
 	[AllowAnonymous]
-	public ActionResult RepositoryPaket(string guid, string version)
+	public ActionResult RepositoryPackage(string guid, string version)
 	{
-		if (!ImHeimnetz())
+		if (!InHomeNetwork())
 		{
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
-		MkiPaket mkiPaket = _repo.Finden(guid);
-		if (mkiPaket == null || !string.Equals(mkiPaket.Version, version, StringComparison.OrdinalIgnoreCase))
+		MkiPackage mkiPackage = _repo.Find(guid);
+		if (mkiPackage == null || !string.Equals(mkiPackage.Version, version, StringComparison.OrdinalIgnoreCase))
 		{
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
-		return (ActionResult)(object)((ControllerBase)this).File(mkiPaket.Zip, "application/zip", mkiPaket.Name.Replace(' ', '_') + "_" + mkiPaket.Version + ".zip");
+		return (ActionResult)(object)((ControllerBase)this).File(mkiPackage.Zip, "application/zip", mkiPackage.Name.Replace(' ', '_') + "_" + mkiPackage.Version + ".zip");
 	}
 
 	[HttpGet("client.js")]
@@ -491,17 +491,17 @@ public class SeerrBridgeController : ControllerBase
 	{
 		//IL_000b: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0010: Unknown result type (might be due to invalid IL or missing references)
-		return Ressource("seerr.js", "application/javascript");
+		return Resource("seerr.js", "application/javascript");
 	}
 
 	[HttpGet("client.css")]
 	[AllowAnonymous]
 	public ActionResult GetStyle()
 	{
-		return Ressource("seerr.css", "text/css");
+		return Resource("seerr.css", "text/css");
 	}
 
-	private ActionResult Ressource(string name, string typ)
+	private ActionResult Resource(string name, string contentType)
 	{
 		//IL_0057: Unknown result type (might be due to invalid IL or missing references)
 		Assembly executingAssembly = Assembly.GetExecutingAssembly();
@@ -516,10 +516,10 @@ public class SeerrBridgeController : ControllerBase
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
 		((ControllerBase)this).Response.Headers.CacheControl = ("public, max-age=300");
-		return (ActionResult)(object)((ControllerBase)this).File(manifestResourceStream, typ);
+		return (ActionResult)(object)((ControllerBase)this).File(manifestResourceStream, contentType);
 	}
 
-	private string? Benutzername()
+	private string? Username()
 	{
 		if (!Guid.TryParse(PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "Jellyfin-UserId") ?? PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"), out var result) || result == Guid.Empty)
 		{

@@ -55,41 +55,41 @@ public static class PasswordRules
 	public static IReadOnlyList<string> Check(string? password, string? username, RuleSnapshot c)
 	{
 		string pw = password ?? string.Empty;
-		var fehler = new List<string>();
+		var error = new List<string>();
 		if (pw.Length < c.MinLength)
 		{
-			fehler.Add($"at least {c.MinLength} characters");
+			error.Add($"at least {c.MinLength} characters");
 		}
 		if (c.RequireUpper && !pw.Any(char.IsUpper))
 		{
-			fehler.Add("an uppercase letter");
+			error.Add("an uppercase letter");
 		}
 		if (c.RequireLower && !pw.Any(char.IsLower))
 		{
-			fehler.Add("a lowercase letter");
+			error.Add("a lowercase letter");
 		}
 		if (c.RequireDigit && !pw.Any(char.IsDigit))
 		{
-			fehler.Add("a digit");
+			error.Add("a digit");
 		}
 		if (c.RequireSymbol && !pw.Any(ch => !char.IsLetterOrDigit(ch)))
 		{
-			fehler.Add("a symbol");
+			error.Add("a symbol");
 		}
 		if (c.ForbidUsername && !string.IsNullOrEmpty(username) && username.Length >= 3
 			&& pw.Contains(username, StringComparison.OrdinalIgnoreCase))
 		{
-			fehler.Add("must not contain the username");
+			error.Add("must not contain the username");
 		}
 		if (c.BlockCommon && pw.Length > 0 && IsCommon(pw))
 		{
-			fehler.Add("must not be a common, easy-to-guess password");
+			error.Add("must not be a common, easy-to-guess password");
 		}
 		if (c.MaxRepeat > 0 && LongestRun(pw) > c.MaxRepeat)
 		{
-			fehler.Add($"no more than {c.MaxRepeat} identical characters in a row");
+			error.Add($"no more than {c.MaxRepeat} identical characters in a row");
 		}
-		return fehler;
+		return error;
 	}
 
 	public static RuleSnapshot Snapshot(PluginConfiguration c) => new()
@@ -117,37 +117,37 @@ public static class PasswordRules
 			&& (c.MaxRepeat == 0 || (s.MaxRepeat > 0 && s.MaxRepeat <= c.MaxRepeat));
 	}
 
-	public static string Describe(IReadOnlyList<string> fehler)
+	public static string Describe(IReadOnlyList<string> error)
 	{
-		return "The password does not meet the rules: " + string.Join(", ", fehler) + ".";
+		return "The password does not meet the rules: " + string.Join(", ", error) + ".";
 	}
 
 	// "Sommer2024!" counts as "sommer": trailing digits and symbols do not make a common word safe.
 	public static bool IsCommon(string pw)
 	{
-		string klein = pw.ToLowerInvariant();
-		if (CommonSet.Contains(klein))
+		string lower = pw.ToLowerInvariant();
+		if (CommonSet.Contains(lower))
 		{
 			return true;
 		}
-		string kern = klein.TrimEnd(ch => !char.IsLetter(ch)).TrimStart(ch => !char.IsLetter(ch));
-		return kern.Length > 0 && CommonSet.Contains(kern);
+		string core = lower.TrimEnd(ch => !char.IsLetter(ch)).TrimStart(ch => !char.IsLetter(ch));
+		return core.Length > 0 && CommonSet.Contains(core);
 	}
 
-	private static string TrimEnd(this string s, Func<char, bool> weg)
+	private static string TrimEnd(this string s, Func<char, bool> drop)
 	{
-		int ende = s.Length;
-		while (ende > 0 && weg(s[ende - 1]))
+		int end = s.Length;
+		while (end > 0 && drop(s[end - 1]))
 		{
-			ende--;
+			end--;
 		}
-		return s.Substring(0, ende);
+		return s.Substring(0, end);
 	}
 
-	private static string TrimStart(this string s, Func<char, bool> weg)
+	private static string TrimStart(this string s, Func<char, bool> drop)
 	{
 		int start = 0;
-		while (start < s.Length && weg(s[start]))
+		while (start < s.Length && drop(s[start]))
 		{
 			start++;
 		}
@@ -157,11 +157,11 @@ public static class PasswordRules
 	private static int LongestRun(string pw)
 	{
 		int best = 0;
-		int lauf = 0;
+		int run = 0;
 		for (int i = 0; i < pw.Length; i++)
 		{
-			lauf = i > 0 && pw[i] == pw[i - 1] ? lauf + 1 : 1;
-			best = Math.Max(best, lauf);
+			run = i > 0 && pw[i] == pw[i - 1] ? run + 1 : 1;
+			best = Math.Max(best, run);
 		}
 		return best;
 	}

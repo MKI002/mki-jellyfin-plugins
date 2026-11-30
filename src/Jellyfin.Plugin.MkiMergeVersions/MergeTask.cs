@@ -66,6 +66,6 @@ public class MergeTask : IScheduledTask
 		}
 
 		PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-		await new MergeService(_library, _users, _userData, (ILogger)(object)_log).RunAsync(pluginConfiguration.DryRun, pluginConfiguration.FixPrimaryOrder, pluginConfiguration.PrimaryResolution, progress, warten: true, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
+		await new MergeService(_library, _users, _userData, (ILogger)(object)_log).RunAsync(pluginConfiguration.DryRun, pluginConfiguration.FixPrimaryOrder, pluginConfiguration.PrimaryResolution, progress, wait: true, cancellationToken).ConfigureAwait(continueOnCapturedContext: false);
 	}
 }

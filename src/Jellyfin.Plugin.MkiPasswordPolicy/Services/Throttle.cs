@@ -12,43 +12,43 @@ public class Throttle
 
 	public static readonly TimeSpan Window = TimeSpan.FromMinutes(15);
 
-	private readonly ConcurrentDictionary<string, Queue<DateTime>> _fehlschlaege = new();
+	private readonly ConcurrentDictionary<string, Queue<DateTime>> _failures = new();
 
 	public bool Blocked(string ip)
 	{
-		if (!_fehlschlaege.TryGetValue(ip, out var liste))
+		if (!_failures.TryGetValue(ip, out var list))
 		{
 			return false;
 		}
-		lock (liste)
+		lock (list)
 		{
-			Aufraeumen(liste);
-			return liste.Count >= MaxFailures;
+			Prune(list);
+			return list.Count >= MaxFailures;
 		}
 	}
 
 	public void Fail(string ip)
 	{
-		var liste = _fehlschlaege.GetOrAdd(ip, _ => new Queue<DateTime>());
-		lock (liste)
+		var list = _failures.GetOrAdd(ip, _ => new Queue<DateTime>());
+		lock (list)
 		{
-			Aufraeumen(liste);
-			liste.Enqueue(DateTime.UtcNow);
+			Prune(list);
+			list.Enqueue(DateTime.UtcNow);
 		}
-		if (_fehlschlaege.Count > 10000)
+		if (_failures.Count > 10000)
 		{
-			foreach (var alt in _fehlschlaege.Where(e => e.Value.Count == 0 || e.Value.Peek() < DateTime.UtcNow - Window).Select(e => e.Key).ToList())
+			foreach (var stale in _failures.Where(e => e.Value.Count == 0 || e.Value.Peek() < DateTime.UtcNow - Window).Select(e => e.Key).ToList())
 			{
-				_fehlschlaege.TryRemove(alt, out _);
+				_failures.TryRemove(stale, out _);
 			}
 		}
 	}
 
-	private static void Aufraeumen(Queue<DateTime> liste)
+	private static void Prune(Queue<DateTime> list)
 	{
-		while (liste.Count > 0 && liste.Peek() < DateTime.UtcNow - Window)
+		while (list.Count > 0 && list.Peek() < DateTime.UtcNow - Window)
 		{
-			liste.Dequeue();
+			list.Dequeue();
 		}
 	}
 }

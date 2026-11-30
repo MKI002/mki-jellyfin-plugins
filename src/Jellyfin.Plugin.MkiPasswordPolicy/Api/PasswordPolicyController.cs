@@ -25,7 +25,7 @@ namespace Jellyfin.Plugin.MkiPasswordPolicy.Api;
 public class PasswordPolicyController : ControllerBase
 {
 	// One answer for every failure, so the anonymous endpoints reveal neither usernames nor who has an open request.
-	private const string AllgemeinerFehler = "Wrong username or password, or no password change is pending for this account.";
+	private const string GeneralError = "Wrong username or password, or no password change is pending for this account.";
 
 	private readonly PolicyStore _store;
 
@@ -58,56 +58,56 @@ public class PasswordPolicyController : ControllerBase
 	// Rules for the change dialog. Needs the current password, so nobody learns anything about an account they cannot open.
 	[HttpPost("ChangeRules")]
 	[AllowAnonymous]
-	public async Task<ActionResult> ChangeRules([FromBody] ChangeRequest anfrage)
+	public async Task<ActionResult> ChangeRules([FromBody] ChangeRequest request)
 	{
-		var (benutzer, fehler) = await Pruefen(anfrage).ConfigureAwait(false);
-		return benutzer == null ? fehler! : new JsonResult(RegelnDto(Policy.RulesFor(benutzer)));
+		var (user, error) = await Check(request).ConfigureAwait(false);
+		return user == null ? error! : new JsonResult(RulesDto(Policy.RulesFor(user)));
 	}
 
 	// Used by the web dialog and the change page; works without a session because the user cannot sign in yet.
 	[HttpPost("Change")]
 	[AllowAnonymous]
-	public async Task<ActionResult> Change([FromBody] ChangeRequest anfrage)
+	public async Task<ActionResult> Change([FromBody] ChangeRequest request)
 	{
-		var (benutzer, fehler) = await Pruefen(anfrage).ConfigureAwait(false);
-		if (benutzer == null)
+		var (user, error) = await Check(request).ConfigureAwait(false);
+		if (user == null)
 		{
-			return fehler!;
+			return error!;
 		}
-		string neu = anfrage.NewPassword ?? string.Empty;
-		if (neu.Length == 0 || neu == (anfrage.CurrentPassword ?? string.Empty))
+		string newPassword = request.NewPassword ?? string.Empty;
+		if (newPassword.Length == 0 || newPassword == (request.CurrentPassword ?? string.Empty))
 		{
-			return Fehler(StatusCodes.Status400BadRequest, "The new password must not be empty and must differ from the current one.");
+			return ErrorResult(StatusCodes.Status400BadRequest, "The new password must not be empty and must differ from the current one.");
 		}
-		var regeln = Policy.RulesFor(benutzer);
-		if (regeln != null)
+		var rules = Policy.RulesFor(user);
+		if (rules != null)
 		{
-			var verstoesse = PasswordRules.Check(neu, benutzer.Username, regeln);
-			if (verstoesse.Count > 0)
+			var violations = PasswordRules.Check(newPassword, user.Username, rules);
+			if (violations.Count > 0)
 			{
-				return Fehler(StatusCodes.Status400BadRequest, PasswordRules.Describe(verstoesse));
+				return ErrorResult(StatusCodes.Status400BadRequest, PasswordRules.Describe(violations));
 			}
 		}
 		// Jellyfin hashes and stores the password; the plugin keeps only the fact that it passed the check.
-		await _users.ChangePassword(benutzer.Id, neu).ConfigureAwait(false);
-		_store.Release(benutzer.Id);
-		if (regeln != null)
+		await _users.ChangePassword(user.Id, newPassword).ConfigureAwait(false);
+		_store.Release(user.Id);
+		if (rules != null)
 		{
-			_store.MarkVerified(benutzer.Id, regeln);
+			_store.MarkVerified(user.Id, rules);
 		}
 		_patcher.Sync();
 		// Like Jellyfin's own password change: every other device is signed out, so whoever knew the old password
 		// loses access too. The app the change was made in stays signed in.
-		string? behalten = LoginGate.Tokens(Request, LoginGate.MaxTokens).FirstOrDefault(t => _devices.GetDevices(new DeviceQuery { AccessToken = t, Limit = 1 }).Items.FirstOrDefault()?.UserId == benutzer.Id);
+		string? keep = LoginGate.Tokens(Request, LoginGate.MaxTokens).FirstOrDefault(t => _devices.GetDevices(new DeviceQuery { AccessToken = t, Limit = 1 }).Items.FirstOrDefault()?.UserId == user.Id);
 		try
 		{
-			await _sessions.RevokeUserTokens(benutzer.Id, behalten!).ConfigureAwait(false);
+			await _sessions.RevokeUserTokens(user.Id, keep!).ConfigureAwait(false);
 		}
 		catch (Exception ex)
 		{
-			_logger.LogWarning(ex, "Signing out the other devices of {User} failed", benutzer.Username);
+			_logger.LogWarning(ex, "Signing out the other devices of {User} failed", user.Username);
 		}
-		_logger.LogInformation("{User} set a new password", benutzer.Username);
+		_logger.LogInformation("{User} set a new password", user.Username);
 		return NoContent();
 	}
 
@@ -116,60 +116,60 @@ public class PasswordPolicyController : ControllerBase
 	[Authorize]
 	public ActionResult MyRules([FromQuery] Guid? userId, [FromQuery] bool newUser = false)
 	{
-		var aufrufer = _users.GetUserById(NutzerId());
-		if (aufrufer == null)
+		var caller = _users.GetUserById(UserId());
+		if (caller == null)
 		{
 			return Forbid();
 		}
-		bool admin = Enforcer.IsAdmin(aufrufer);
+		bool admin = Enforcer.IsAdmin(caller);
 		if (newUser)
 		{
-			return admin ? new JsonResult(RegelnDto(Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null)) : Forbid();
+			return admin ? new JsonResult(RulesDto(Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null)) : Forbid();
 		}
-		var ziel = _users.GetUserById(userId ?? aufrufer.Id);
-		if (ziel == null || (ziel.Id != aufrufer.Id && !admin))
+		var target = _users.GetUserById(userId ?? caller.Id);
+		if (target == null || (target.Id != caller.Id && !admin))
 		{
 			return Forbid();
 		}
-		bool adminFuerAndere = ziel.Id != aufrufer.Id;
-		return new JsonResult(RegelnDto(adminFuerAndere && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(ziel)));
+		bool adminForOthers = target.Id != caller.Id;
+		return new JsonResult(RulesDto(adminForOthers && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(target)));
 	}
 
 	// Lets the web client ask before submitting, so the user sees the real reason instead of Jellyfin's generic error.
 	[HttpPost("Validate")]
 	[Authorize]
-	public ActionResult Validate([FromBody] ValidateRequest anfrage)
+	public ActionResult Validate([FromBody] ValidateRequest request)
 	{
 		Response.Headers.CacheControl = "no-store";
-		var aufrufer = _users.GetUserById(NutzerId());
-		if (aufrufer == null)
+		var caller = _users.GetUserById(UserId());
+		if (caller == null)
 		{
 			return Forbid();
 		}
-		bool admin = Enforcer.IsAdmin(aufrufer);
-		RuleSnapshot? regeln;
+		bool admin = Enforcer.IsAdmin(caller);
+		RuleSnapshot? rules;
 		string? name;
-		if (!string.IsNullOrEmpty(anfrage.NewUsername))
+		if (!string.IsNullOrEmpty(request.NewUsername))
 		{
 			if (!admin)
 			{
 				return Forbid();
 			}
-			regeln = Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null;
-			name = anfrage.NewUsername;
+			rules = Plugin.Config.ApplyToAdminChanges ? Policy.RulesForNewUser() : null;
+			name = request.NewUsername;
 		}
 		else
 		{
-			var ziel = _users.GetUserById(anfrage.UserId ?? aufrufer.Id);
-			if (ziel == null || (ziel.Id != aufrufer.Id && !admin))
+			var target = _users.GetUserById(request.UserId ?? caller.Id);
+			if (target == null || (target.Id != caller.Id && !admin))
 			{
 				return Forbid();
 			}
-			regeln = ziel.Id != aufrufer.Id && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(ziel);
-			name = ziel.Username;
+			rules = target.Id != caller.Id && !Plugin.Config.ApplyToAdminChanges ? null : Policy.RulesFor(target);
+			name = target.Username;
 		}
-		var verstoesse = regeln == null ? new List<string>() : PasswordRules.Check(anfrage.Password, name, regeln);
-		return new JsonResult(new { Ok = verstoesse.Count == 0, Message = verstoesse.Count == 0 ? null : PasswordRules.Describe(verstoesse) });
+		var violations = rules == null ? new List<string>() : PasswordRules.Check(request.Password, name, rules);
+		return new JsonResult(new { Ok = violations.Count == 0, Message = violations.Count == 0 ? null : PasswordRules.Describe(violations) });
 	}
 
 	[HttpGet("Change")]
@@ -181,7 +181,7 @@ public class PasswordPolicyController : ControllerBase
 		Response.Headers["X-Frame-Options"] = "DENY";
 		Response.Headers["Referrer-Policy"] = "no-referrer";
 		Response.Headers["X-Content-Type-Options"] = "nosniff";
-		return Datei("change.html", "text/html; charset=utf-8");
+		return ServeFile("change.html", "text/html; charset=utf-8");
 	}
 
 	[HttpGet("client.js")]
@@ -189,7 +189,7 @@ public class PasswordPolicyController : ControllerBase
 	public ActionResult GetScript()
 	{
 		Response.Headers["X-Content-Type-Options"] = "nosniff";
-		return Datei("client.js", "application/javascript; charset=utf-8");
+		return ServeFile("client.js", "application/javascript; charset=utf-8");
 	}
 
 	// Called by the plugin's script in web-based apps when it showed its popup, so these sessions get no server message on top.
@@ -197,7 +197,7 @@ public class PasswordPolicyController : ControllerBase
 	[Authorize]
 	public ActionResult Seen()
 	{
-		var id = NutzerId();
+		var id = UserId();
 		if (id != Guid.Empty && _store.InNotice(id))
 		{
 			_enforcer.MarkWeb(id, User.FindFirstValue("Jellyfin-DeviceId"));
@@ -211,7 +211,7 @@ public class PasswordPolicyController : ControllerBase
 	{
 		var c = Plugin.Config;
 		// Guest accounts of MKI Guest Pass have no password and are not listed.
-		var liste = _users.GetUsers().Where(u => !Policy.IsGuest(u)).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u =>
+		var list = _users.GetUsers().Where(u => !Policy.IsGuest(u)).OrderBy(u => u.Username, StringComparer.OrdinalIgnoreCase).Select(u =>
 		{
 			var s = _store.Get(u.Id);
 			return new
@@ -234,7 +234,7 @@ public class PasswordPolicyController : ControllerBase
 		}).ToList();
 		return new JsonResult(new
 		{
-			Users = liste,
+			Users = list,
 			Presets = PasswordRules.Presets,
 			Common = PasswordRules.Common,
 			ChangeUrl = Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty)
@@ -243,45 +243,45 @@ public class PasswordPolicyController : ControllerBase
 
 	[HttpPost("Require")]
 	[Authorize(Policy = "RequiresElevation")]
-	public ActionResult Require([FromBody] RequireRequest anfrage)
+	public ActionResult Require([FromBody] RequireRequest request)
 	{
 		var c = Plugin.Config;
-		IEnumerable<Guid> ids = anfrage.All || anfrage.OnlyNotMeetingRules
+		IEnumerable<Guid> ids = request.All || request.OnlyNotMeetingRules
 			// Disabled accounts are included: they have to set a new password once they are enabled again.
 			? _users.GetUsers()
-				.Where(u => anfrage.IncludeAdministrators || !Enforcer.IsAdmin(u))
+				.Where(u => request.IncludeAdministrators || !Enforcer.IsAdmin(u))
 				// Never the administrator who clicks: a bulk request must not lock them out mid-way.
-				.Where(u => u.Id != NutzerId())
-				.Where(u => !anfrage.OnlyNotMeetingRules || Status(u, _store.Get(u.Id)) is "unknown" or "older" or "none")
+				.Where(u => u.Id != UserId())
+				.Where(u => !request.OnlyNotMeetingRules || Status(u, _store.Get(u.Id)) is "unknown" or "older" or "none")
 				.Select(u => u.Id)
-			: anfrage.UserIds ?? new List<Guid>();
-		int tage = Math.Clamp(anfrage.NoticeDays ?? c.NoticeDays, 0, 30);
-		int anzahl = _enforcer.Require(ids, "admin", Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty), tage);
-		return new JsonResult(new { Count = anzahl });
+			: request.UserIds ?? new List<Guid>();
+		int days = Math.Clamp(request.NoticeDays ?? c.NoticeDays, 0, 30);
+		int count = _enforcer.Require(ids, "admin", Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty), days);
+		return new JsonResult(new { Count = count });
 	}
 
 	// Sets a random temporary password and shows it once to the administrator. The user must replace it at the next sign-in.
 	[HttpPost("TemporaryPassword")]
 	[Authorize(Policy = "RequiresElevation")]
-	public async Task<ActionResult> TemporaryPassword([FromBody] RequireRequest anfrage)
+	public async Task<ActionResult> TemporaryPassword([FromBody] RequireRequest request)
 	{
 		Response.Headers.CacheControl = "no-store";
-		var id = anfrage.UserIds?.Count == 1 ? anfrage.UserIds[0] : Guid.Empty;
+		var id = request.UserIds?.Count == 1 ? request.UserIds[0] : Guid.Empty;
 		var user = _users.GetUserById(id);
-		if (user == null || id == NutzerId() || Policy.IsGuest(user))
+		if (user == null || id == UserId() || Policy.IsGuest(user))
 		{
 			return BadRequest();
 		}
-		string passwort = await _enforcer.SetTemporaryPassword(user).ConfigureAwait(false);
+		string password = await _enforcer.SetTemporaryPassword(user).ConfigureAwait(false);
 		_logger.LogInformation("Temporary password set for {User}", user.Username);
-		return new JsonResult(new { Password = passwort, ChangeUrl = Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty) });
+		return new JsonResult(new { Password = password, ChangeUrl = Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty) });
 	}
 
 	[HttpPost("Release")]
 	[Authorize(Policy = "RequiresElevation")]
-	public ActionResult Release([FromBody] RequireRequest anfrage)
+	public ActionResult Release([FromBody] RequireRequest request)
 	{
-		var ids = anfrage.All ? _users.GetUsers().Select(u => u.Id) : anfrage.UserIds ?? new List<Guid>();
+		var ids = request.All ? _users.GetUsers().Select(u => u.Id) : request.UserIds ?? new List<Guid>();
 		foreach (var id in ids.Where(_store.MustChange).ToList())
 		{
 			_store.Release(id);
@@ -299,28 +299,28 @@ public class PasswordPolicyController : ControllerBase
 	}
 
 	// Shared first step of ChangeRules and Change: throttle, open request, then the current password.
-	private async Task<(User? Benutzer, ActionResult? Fehler)> Pruefen(ChangeRequest anfrage)
+	private async Task<(User? User, ActionResult? ErrorResult)> Check(ChangeRequest request)
 	{
 		Response.Headers.CacheControl = "no-store";
 		string ip = HttpContext.Connection.RemoteIpAddress?.ToString() ?? string.Empty;
 		if (_throttle.Blocked(ip))
 		{
-			return (null, Fehler(StatusCodes.Status429TooManyRequests, "Too many failed attempts. Please try again in 15 minutes."));
+			return (null, ErrorResult(StatusCodes.Status429TooManyRequests, "Too many failed attempts. Please try again in 15 minutes."));
 		}
-		var benutzer = string.IsNullOrWhiteSpace(anfrage.Username) ? null : _users.GetUserByName(anfrage.Username.Trim());
+		var user = string.IsNullOrWhiteSpace(request.Username) ? null : _users.GetUserByName(request.Username.Trim());
 		bool ok = false;
 		// The password is only checked for accounts with an open request, so this is no general password oracle.
 		// An account without any password cannot be claimed here: anyone who knows the name could do that.
 		// Its owner gets a temporary password from the administrator instead.
-		if (benutzer != null && _store.MustChange(benutzer.Id) && !Policy.HasNoPassword(benutzer))
+		if (user != null && _store.MustChange(user.Id) && !Policy.HasNoPassword(user))
 		{
 			try
 			{
-				ok = await _users.AuthenticateUser(benutzer.Username, anfrage.CurrentPassword ?? string.Empty, ip, false).ConfigureAwait(false) != null;
+				ok = await _users.AuthenticateUser(user.Username, request.CurrentPassword ?? string.Empty, ip, false).ConfigureAwait(false) != null;
 			}
 			catch (Exception ex)
 			{
-				_logger.LogInformation("Password change for {User} rejected: {Reason}", benutzer.Username, ex.Message);
+				_logger.LogInformation("Password change for {User} rejected: {Reason}", user.Username, ex.Message);
 			}
 		}
 		// Evens out the time between unknown names, accounts without a request, wrong passwords and success.
@@ -328,12 +328,12 @@ public class PasswordPolicyController : ControllerBase
 		if (!ok)
 		{
 			_throttle.Fail(ip);
-			return (null, Fehler(StatusCodes.Status403Forbidden, AllgemeinerFehler));
+			return (null, ErrorResult(StatusCodes.Status403Forbidden, GeneralError));
 		}
-		return (benutzer, null);
+		return (user, null);
 	}
 
-	private static object RegelnDto(RuleSnapshot? r)
+	private static object RulesDto(RuleSnapshot? r)
 	{
 		if (r == null)
 		{
@@ -366,8 +366,8 @@ public class PasswordPolicyController : ControllerBase
 		{
 			return "none";
 		}
-		var regeln = Policy.RulesFor(u);
-		if (regeln == null)
+		var rules = Policy.RulesFor(u);
+		if (rules == null)
 		{
 			return "norules";
 		}
@@ -375,27 +375,27 @@ public class PasswordPolicyController : ControllerBase
 		{
 			return "unknown";
 		}
-		return PasswordRules.Covers(s.VerifiedRules, regeln) ? "ok" : "older";
+		return PasswordRules.Covers(s.VerifiedRules, rules) ? "ok" : "older";
 	}
 
-	private Guid NutzerId()
+	private Guid UserId()
 	{
 		return Guid.TryParse(User.FindFirstValue("Jellyfin-UserId") ?? User.FindFirstValue(ClaimTypes.NameIdentifier), out var id) ? id : Guid.Empty;
 	}
 
-	private ObjectResult Fehler(int status, string text) => StatusCode(status, new { Message = text });
+	private ObjectResult ErrorResult(int status, string text) => StatusCode(status, new { Message = text });
 
-	private ActionResult Datei(string name, string typ)
+	private ActionResult ServeFile(string name, string contentType)
 	{
 		var assembly = Assembly.GetExecutingAssembly();
-		string? ressource = assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith("." + name, StringComparison.Ordinal));
-		Stream? strom = ressource == null ? null : assembly.GetManifestResourceStream(ressource);
-		if (strom == null)
+		string? resource = assembly.GetManifestResourceNames().FirstOrDefault(n => n.EndsWith("." + name, StringComparison.Ordinal));
+		Stream? stream = resource == null ? null : assembly.GetManifestResourceStream(resource);
+		if (stream == null)
 		{
 			return NotFound();
 		}
 		Response.Headers.CacheControl = "no-cache";
-		return File(strom, typ);
+		return File(stream, contentType);
 	}
 }
 

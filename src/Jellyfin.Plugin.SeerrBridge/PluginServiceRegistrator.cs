@@ -19,7 +19,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 		ServiceCollectionServiceExtensions.AddSingleton<SeerrClient>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<MkiRepository>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, LegacyAuthHeader>(serviceCollection);
-		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, SsoBruecke>(serviceCollection);
+		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, SsoBridge>(serviceCollection);
 		ServiceCollectionHostedServiceExtensions.AddHostedService<WebPatcher>(serviceCollection);
 	}
 }

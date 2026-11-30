@@ -18,6 +18,6 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 		ServiceCollectionServiceExtensions.AddSingleton<JellyseerrClient>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<HeroBuilder>(serviceCollection);
 		ServiceCollectionHostedServiceExtensions.AddHostedService<WebPatcher>(serviceCollection);
-		ServiceCollectionHostedServiceExtensions.AddHostedService<Vorwaermer>(serviceCollection);
+		ServiceCollectionHostedServiceExtensions.AddHostedService<Prewarmer>(serviceCollection);
 	}
 }

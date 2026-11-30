@@ -19,15 +19,15 @@ namespace Jellyfin.Plugin.MediaHero.Services;
 
 public class HeroBuilder
 {
-	private sealed class Sammler
+	private sealed class Collector
 	{
-		public Dictionary<Guid, int> Bedarf { get; } = new Dictionary<Guid, int>();
+		public Dictionary<Guid, int> Needed { get; } = new Dictionary<Guid, int>();
 
-		public Dictionary<Guid, List<(BaseItem Item, string Quelle)>> Koerbe { get; } = new Dictionary<Guid, List<(BaseItem, string)>>();
+		public Dictionary<Guid, List<(BaseItem Item, string Source)>> Buckets { get; } = new Dictionary<Guid, List<(BaseItem, string)>>();
 
-		public HashSet<Guid> Gesehen { get; } = new HashSet<Guid>();
+		public HashSet<Guid> Seen { get; } = new HashSet<Guid>();
 
-		public bool Fertig => Bedarf.Values.All((int v) => v <= 0);
+		public bool Done => Needed.Values.All((int v) => v <= 0);
 	}
 
 	private readonly ILibraryManager _libraryManager;
@@ -45,12 +45,12 @@ public class HeroBuilder
 
 	// Each user gets a list built with their own permissions: library access, parental rating, blocked tags,
 	// their own favourites. A list is never handed to anyone else.
-	private readonly ConcurrentDictionary<Guid, Stand> _staende = new ConcurrentDictionary<Guid, Stand>();
+	private readonly ConcurrentDictionary<Guid, Snapshot> _states = new ConcurrentDictionary<Guid, Snapshot>();
 
 	// When each user last asked; the pre-warmer keeps the lists of recent users fresh and drops the rest.
-	private readonly ConcurrentDictionary<Guid, DateTime> _gefragt = new ConcurrentDictionary<Guid, DateTime>();
+	private readonly ConcurrentDictionary<Guid, DateTime> _lastAsked = new ConcurrentDictionary<Guid, DateTime>();
 
-	private readonly ConcurrentDictionary<Guid, byte> _erneuertGerade = new ConcurrentDictionary<Guid, byte>();
+	private readonly ConcurrentDictionary<Guid, byte> _renewing = new ConcurrentDictionary<Guid, byte>();
 
 	// Raised by Invalidate: a build that started before is thrown away instead of stored.
 	private int _generation;
@@ -63,9 +63,9 @@ public class HeroBuilder
 		_logger = logger;
 	}
 
-	public sealed class Stand
+	public sealed class Snapshot
 	{
-		public Stand(IReadOnlyList<HeroItem> items, DateTime builtUtc, int generation)
+		public Snapshot(IReadOnlyList<HeroItem> items, DateTime builtUtc, int generation)
 		{
 			Items = items;
 			BuiltUtc = builtUtc;
@@ -82,29 +82,29 @@ public class HeroBuilder
 	public void Invalidate()
 	{
 		Interlocked.Increment(ref _generation);
-		_staende.Clear();
+		_states.Clear();
 	}
 
-	public async Task<Stand> GetAsync(User user, CancellationToken ct)
+	public async Task<Snapshot> GetAsync(User user, CancellationToken ct)
 	{
 		PluginConfiguration cfg = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-		_gefragt[user.Id] = DateTime.UtcNow;
-		if (Aktuell(user.Id, out Stand stand))
+		_lastAsked[user.Id] = DateTime.UtcNow;
+		if (Current(user.Id, out Snapshot snapshot))
 		{
-			if (DateTime.UtcNow - stand.BuiltUtc >= Dauer(cfg))
+			if (DateTime.UtcNow - snapshot.BuiltUtc >= Duration(cfg))
 			{
-				ImHintergrundErneuern(user.Id);
+				RenewInBackground(user.Id);
 			}
-			return stand;
+			return snapshot;
 		}
 		await _gate.WaitAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
 		try
 		{
-			if (Aktuell(user.Id, out stand))
+			if (Current(user.Id, out snapshot))
 			{
-				return stand;
+				return snapshot;
 			}
-			return await BauenUndMerkenAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
+			return await BuildAndCacheAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
 		}
 		finally
 		{
@@ -113,14 +113,14 @@ public class HeroBuilder
 	}
 
 	// The items of a list the user may still open right now. Permissions can change after a list was built.
-	public IReadOnlyList<HeroItem> Sichtbar(Stand stand, User user)
+	public IReadOnlyList<HeroItem> Visible(Snapshot snapshot, User user)
 	{
-		List<HeroItem> list = new List<HeroItem>(stand.Items.Count);
-		foreach (HeroItem item in stand.Items)
+		List<HeroItem> list = new List<HeroItem>(snapshot.Items.Count);
+		foreach (HeroItem item in snapshot.Items)
 		{
 			try
 			{
-				if (Guid.TryParse(item.Id, out var id) && _libraryManager.GetItemById(id) is BaseItem eintrag && eintrag.IsVisibleStandalone(user))
+				if (Guid.TryParse(item.Id, out var id) && _libraryManager.GetItemById(id) is BaseItem entry && entry.IsVisibleStandalone(user))
 				{
 					list.Add(item);
 				}
@@ -134,52 +134,52 @@ public class HeroBuilder
 	}
 
 	// Keeps the lists of users who asked within the last day fresh; forgets everyone else.
-	public void Vorwaermen()
+	public void Prewarm()
 	{
 		PluginConfiguration cfg = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-		TimeSpan dauer = Dauer(cfg);
-		TimeSpan vorlauf = TimeSpan.FromSeconds(Math.Max(30.0, dauer.TotalSeconds * 0.15));
-		foreach (KeyValuePair<Guid, DateTime> eintrag in _gefragt.ToList())
+		TimeSpan duration = Duration(cfg);
+		TimeSpan leadIn = TimeSpan.FromSeconds(Math.Max(30.0, duration.TotalSeconds * 0.15));
+		foreach (KeyValuePair<Guid, DateTime> entry in _lastAsked.ToList())
 		{
-			if (DateTime.UtcNow - eintrag.Value > TimeSpan.FromDays(1) || _userManager.GetUserById(eintrag.Key) == null)
+			if (DateTime.UtcNow - entry.Value > TimeSpan.FromDays(1) || _userManager.GetUserById(entry.Key) == null)
 			{
-				_gefragt.TryRemove(eintrag.Key, out _);
-				_staende.TryRemove(eintrag.Key, out _);
+				_lastAsked.TryRemove(entry.Key, out _);
+				_states.TryRemove(entry.Key, out _);
 			}
-			else if (!Aktuell(eintrag.Key, out Stand stand) || DateTime.UtcNow - stand.BuiltUtc >= dauer - vorlauf)
+			else if (!Current(entry.Key, out Snapshot snapshot) || DateTime.UtcNow - snapshot.BuiltUtc >= duration - leadIn)
 			{
-				ImHintergrundErneuern(eintrag.Key);
+				RenewInBackground(entry.Key);
 			}
 		}
 	}
 
-	private static TimeSpan Dauer(PluginConfiguration cfg)
+	private static TimeSpan Duration(PluginConfiguration cfg)
 	{
 		return TimeSpan.FromMinutes(Math.Max(1, cfg.CacheMinutes));
 	}
 
-	private bool Aktuell(Guid userId, out Stand stand)
+	private bool Current(Guid userId, out Snapshot snapshot)
 	{
-		return _staende.TryGetValue(userId, out stand) && stand.Generation == Volatile.Read(ref _generation);
+		return _states.TryGetValue(userId, out snapshot) && snapshot.Generation == Volatile.Read(ref _generation);
 	}
 
 	// Call only while holding _gate. An empty result is kept too, so filters that match nothing do not
 	// cause a full build on every request.
-	private async Task<Stand> BauenUndMerkenAsync(PluginConfiguration cfg, User user, CancellationToken ct)
+	private async Task<Snapshot> BuildAndCacheAsync(PluginConfiguration cfg, User user, CancellationToken ct)
 	{
 		int generation = Volatile.Read(ref _generation);
-		IReadOnlyList<HeroItem> items = await BauenAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
-		Stand stand = new Stand(items, DateTime.UtcNow, generation);
+		IReadOnlyList<HeroItem> items = await BuildAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
+		Snapshot snapshot = new Snapshot(items, DateTime.UtcNow, generation);
 		if (generation == Volatile.Read(ref _generation))
 		{
-			_staende[user.Id] = stand;
+			_states[user.Id] = snapshot;
 		}
-		return stand;
+		return snapshot;
 	}
 
-	private void ImHintergrundErneuern(Guid userId)
+	private void RenewInBackground(Guid userId)
 	{
-		if (!_erneuertGerade.TryAdd(userId, 0))
+		if (!_renewing.TryAdd(userId, 0))
 		{
 			return;
 		}
@@ -196,7 +196,7 @@ public class HeroBuilder
 				await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
 				try
 				{
-					await BauenUndMerkenAsync(cfg, user, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+					await BuildAndCacheAsync(cfg, user, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
 				}
 				finally
 				{
@@ -209,63 +209,63 @@ public class HeroBuilder
 			}
 			finally
 			{
-				_erneuertGerade.TryRemove(userId, out _);
+				_renewing.TryRemove(userId, out _);
 			}
 		});
 	}
 
-	private async Task<IReadOnlyList<HeroItem>> BauenAsync(PluginConfiguration cfg, User user, CancellationToken ct)
+	private async Task<IReadOnlyList<HeroItem>> BuildAsync(PluginConfiguration cfg, User user, CancellationToken ct)
 	{
-		BaseItemKind[] typen = TypenAus(cfg.IncludeItemTypes);
-		List<(Guid Id, int Ziel)> ziele = (from b in BibliothekenVervollstaendigen(cfg)
+		BaseItemKind[] types = ParseTypes(cfg.IncludeItemTypes);
+		List<(Guid Id, int Target)> targets = (from b in CompleteLibraries(cfg)
 			where b.Enabled && b.Count > 0
-			select (Id: GuidAus(b.Id), Ziel: Math.Clamp(b.Count, 1, 40)) into b
+			select (Id: GuidFrom(b.Id), Target: Math.Clamp(b.Count, 1, 40)) into b
 			where b.Id != Guid.Empty
 			select b).ToList();
-		if (ziele.Count == 0)
+		if (targets.Count == 0)
 		{
 			return Array.Empty<HeroItem>();
 		}
-		Sammler korb = new Sammler();
-		foreach (var item in ziele)
+		Collector bucket = new Collector();
+		foreach (var item in targets)
 		{
-			korb.Bedarf[item.Id] = item.Ziel;
-			korb.Koerbe[item.Id] = new List<(BaseItem, string)>();
+			bucket.Needed[item.Id] = item.Target;
+			bucket.Buckets[item.Id] = new List<(BaseItem, string)>();
 		}
-		Guid[] wurzeln = ziele.Select(((Guid Id, int Ziel) z) => z.Id).ToArray();
+		Guid[] roots = targets.Select(((Guid Id, int Target) z) => z.Id).ToArray();
 		// Seerr gets one minute per build in total, so a slow or hanging Seerr cannot hold up every other user's list.
-		using CancellationTokenSource seerrFrist = CancellationTokenSource.CreateLinkedTokenSource(ct);
-		seerrFrist.CancelAfter(TimeSpan.FromMinutes(1));
-		foreach (SourceEntry quelle in from q in QuellenVervollstaendigen(cfg)
+		using CancellationTokenSource seerrDeadline = CancellationTokenSource.CreateLinkedTokenSource(ct);
+		seerrDeadline.CancelAfter(TimeSpan.FromMinutes(1));
+		foreach (SourceEntry source in from q in CompleteSources(cfg)
 			where q.Enabled
 			select q)
 		{
-			if (korb.Fertig)
+			if (bucket.Done)
 			{
 				break;
 			}
 			ct.ThrowIfCancellationRequested();
 			try
 			{
-				switch (quelle.Source)
+				switch (source.Source)
 				{
 				case HeroSource.JellyseerrTrending:
-					await AusJellyseerrAsync(korb, cfg, quelle, typen, wurzeln, "/api/v1/discover/trending", user, seerrFrist.Token).ConfigureAwait(continueOnCapturedContext: false);
+					await FromJellyseerrAsync(bucket, cfg, source, types, roots, "/api/v1/discover/trending", user, seerrDeadline.Token).ConfigureAwait(continueOnCapturedContext: false);
 					break;
 				case HeroSource.JellyseerrPopularMovies:
-					await AusJellyseerrAsync(korb, cfg, quelle, typen, wurzeln, "/api/v1/discover/movies", user, seerrFrist.Token).ConfigureAwait(continueOnCapturedContext: false);
+					await FromJellyseerrAsync(bucket, cfg, source, types, roots, "/api/v1/discover/movies", user, seerrDeadline.Token).ConfigureAwait(continueOnCapturedContext: false);
 					break;
 				case HeroSource.JellyseerrPopularSeries:
-					await AusJellyseerrAsync(korb, cfg, quelle, typen, wurzeln, "/api/v1/discover/tv", user, seerrFrist.Token).ConfigureAwait(continueOnCapturedContext: false);
+					await FromJellyseerrAsync(bucket, cfg, source, types, roots, "/api/v1/discover/tv", user, seerrDeadline.Token).ConfigureAwait(continueOnCapturedContext: false);
 					break;
 				case HeroSource.Whitelist:
 				{
-					int num = Math.Max(1, quelle.Take);
-					foreach (BaseItem item2 in AusWhitelist(cfg, typen))
+					int num = Math.Max(1, source.Take);
+					foreach (BaseItem item2 in FromAllowList(cfg, types))
 					{
-						if (num > 0 && !korb.Fertig)
+						if (num > 0 && !bucket.Done)
 						{
-							if (Aufnehmen(korb, item2, quelle, cfg, user))
+							if (TryAdd(bucket, item2, source, cfg, user))
 							{
 								num--;
 							}
@@ -276,13 +276,13 @@ public class HeroBuilder
 					break;
 				}
 				default:
-					AusBibliotheken(korb, cfg, quelle, typen, user);
+					FromLibraries(bucket, cfg, source, types, user);
 					break;
 				}
 			}
 			catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 			{
-				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Source {Source} skipped: Seerr took too long", new object[1] { quelle.Source });
+				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Source {Source} skipped: Seerr took too long", new object[1] { source.Source });
 			}
 			catch (OperationCanceledException)
 			{
@@ -290,11 +290,11 @@ public class HeroBuilder
 			}
 			catch (Exception ex2)
 			{
-				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Source {Source} skipped", new object[1] { quelle.Source });
+				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Source {Source} skipped", new object[1] { source.Source });
 			}
 		}
 		List<(BaseItem, string)> list = new List<(BaseItem, string)>();
-		List<List<(BaseItem, string)>> list2 = ziele.Select(((Guid Id, int Ziel) z) => korb.Koerbe[z.Id]).ToList();
+		List<List<(BaseItem, string)>> list2 = targets.Select(((Guid Id, int Target) z) => bucket.Buckets[z.Id]).ToList();
 		int num2 = 0;
 		while (true)
 		{
@@ -327,44 +327,44 @@ public class HeroBuilder
 				list[index2] = value2;
 			}
 		}
-		List<KeyValuePair<Guid, int>> list4 = korb.Bedarf.Where((KeyValuePair<Guid, int> b) => b.Value > 0).ToList();
+		List<KeyValuePair<Guid, int>> list4 = bucket.Needed.Where((KeyValuePair<Guid, int> b) => b.Value > 0).ToList();
 		if (list4.Count > 0)
 		{
 			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built: {Count} items; targets not fully met: {Open}", new object[2]
 			{
 				list.Count,
-				string.Join(", ", list4.Select((KeyValuePair<Guid, int> o) => Bibliotheksname(o.Key) + " short by " + o.Value))
+				string.Join(", ", list4.Select((KeyValuePair<Guid, int> o) => LibraryName(o.Key) + " short by " + o.Value))
 			});
 		}
 		else
 		{
 			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built: {Count} items, all targets met", new object[1] { list.Count });
 		}
-		return list.Select<(BaseItem, string), HeroItem>(((BaseItem Item, string Quelle) e) => Abbilden(e.Item, e.Quelle)).ToList();
+		return list.Select<(BaseItem, string), HeroItem>(((BaseItem Item, string Source) e) => ToHeroItem(e.Item, e.Source)).ToList();
 	}
 
-	private bool Aufnehmen(Sammler korb, BaseItem item, SourceEntry quelle, PluginConfiguration cfg, User? user)
+	private bool TryAdd(Collector bucket, BaseItem item, SourceEntry source, PluginConfiguration cfg, User? user)
 	{
-		if (quelle.MinYear > 0 && (!item.ProductionYear.HasValue || item.ProductionYear < quelle.MinYear))
+		if (source.MinYear > 0 && (!item.ProductionYear.HasValue || item.ProductionYear < source.MinYear))
 		{
 			return false;
 		}
-		Guid guid = BibliothekVon(item);
-		if (guid == Guid.Empty || !korb.Bedarf.TryGetValue(guid, out var value) || value <= 0)
+		Guid guid = LibraryOf(item);
+		if (guid == Guid.Empty || !bucket.Needed.TryGetValue(guid, out var value) || value <= 0)
 		{
 			return false;
 		}
-		if (korb.Gesehen.Contains(item.Id) || !Passt(item, cfg, user))
+		if (bucket.Seen.Contains(item.Id) || !Matches(item, cfg, user))
 		{
 			return false;
 		}
-		korb.Gesehen.Add(item.Id);
-		korb.Koerbe[guid].Add((item, quelle.Source.ToString()));
-		korb.Bedarf[guid] = value - 1;
+		bucket.Seen.Add(item.Id);
+		bucket.Buckets[guid].Add((item, source.Source.ToString()));
+		bucket.Needed[guid] = value - 1;
 		return true;
 	}
 
-	private Guid BibliothekVon(BaseItem item)
+	private Guid LibraryOf(BaseItem item)
 	{
 		try
 		{
@@ -377,7 +377,7 @@ public class HeroBuilder
 		}
 	}
 
-	private string Bibliotheksname(Guid id)
+	private string LibraryName(Guid id)
 	{
 		try
 		{
@@ -391,7 +391,7 @@ public class HeroBuilder
 		}
 	}
 
-	private IEnumerable<LibraryEntry> BibliothekenVervollstaendigen(PluginConfiguration cfg)
+	private IEnumerable<LibraryEntry> CompleteLibraries(PluginConfiguration cfg)
 	{
 		List<LibraryEntry> list = (cfg.Libraries ?? Array.Empty<LibraryEntry>()).ToList();
 		bool enabled = list.Count == 0;
@@ -419,7 +419,7 @@ public class HeroBuilder
 		return list;
 	}
 
-	private static IReadOnlyList<SourceEntry> QuellenVervollstaendigen(PluginConfiguration cfg)
+	private static IReadOnlyList<SourceEntry> CompleteSources(PluginConfiguration cfg)
 	{
 		Dictionary<HeroSource, SourceEntry> dictionary = (from s in cfg.Sources ?? Array.Empty<SourceEntry>()
 			group s by s.Source).ToDictionary((IGrouping<HeroSource, SourceEntry> g) => g.Key, (IGrouping<HeroSource, SourceEntry> g) => g.First());
@@ -437,23 +437,23 @@ public class HeroBuilder
 		return list;
 	}
 
-	private void AusBibliotheken(Sammler korb, PluginConfiguration cfg, SourceEntry quelle, BaseItemKind[] typen, User? user)
+	private void FromLibraries(Collector bucket, PluginConfiguration cfg, SourceEntry source, BaseItemKind[] types, User? user)
 	{
-		int num = Math.Max(1, quelle.Take);
-		foreach (var (guid2, num3) in korb.Bedarf.ToList())
+		int num = Math.Max(1, source.Take);
+		foreach (var (guid2, num3) in bucket.Needed.ToList())
 		{
 			if (num3 <= 0 || num <= 0)
 			{
 				continue;
 			}
 			int limit = Math.Clamp(num3 * 4, 4, 200);
-			foreach (BaseItem item in AusBibliothek(cfg, quelle, typen, user, new Guid[1] { guid2 }, limit))
+			foreach (BaseItem item in FromLibrary(cfg, source, types, user, new Guid[1] { guid2 }, limit))
 			{
-				if (num <= 0 || korb.Bedarf[guid2] <= 0)
+				if (num <= 0 || bucket.Needed[guid2] <= 0)
 				{
 					break;
 				}
-				if (Aufnehmen(korb, item, quelle, cfg, user))
+				if (TryAdd(bucket, item, source, cfg, user))
 				{
 					num--;
 				}
@@ -461,7 +461,7 @@ public class HeroBuilder
 		}
 	}
 
-	private Guid[] AlleBibliotheken()
+	private Guid[] AllLibraries()
 	{
 		try
 		{
@@ -477,7 +477,7 @@ public class HeroBuilder
 		}
 	}
 
-	private IEnumerable<BaseItem> AusBibliothek(PluginConfiguration cfg, SourceEntry quelle, BaseItemKind[] typen, User? user, Guid[] wurzeln, int limit)
+	private IEnumerable<BaseItem> FromLibrary(PluginConfiguration cfg, SourceEntry source, BaseItemKind[] types, User? user, Guid[] roots, int limit)
 	{
 		//IL_0002: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0007: Unknown result type (might be due to invalid IL or missing references)
@@ -488,17 +488,17 @@ public class HeroBuilder
 		//IL_0041: Expected O, but got Unknown
 		InternalItemsQuery val = new InternalItemsQuery(user)
 		{
-			IncludeItemTypes = typen,
+			IncludeItemTypes = types,
 			Recursive = true,
 			IsVirtualItem = false,
 			Limit = Math.Clamp(limit, 1, 200),
 			EnableTotalRecordCount = false
 		};
-		if (wurzeln.Length != 0)
+		if (roots.Length != 0)
 		{
-			val.AncestorIds = wurzeln;
+			val.AncestorIds = roots;
 		}
-		switch (quelle.Source)
+		switch (source.Source)
 		{
 		case HeroSource.RecentlyAdded:
 			val.OrderBy = new[] { ((ItemSortBy)5, (SortOrder)1) };
@@ -529,7 +529,7 @@ public class HeroBuilder
 		return _libraryManager.GetItemList(val);
 	}
 
-	private IEnumerable<BaseItem> AusWhitelist(PluginConfiguration cfg, BaseItemKind[] typen)
+	private IEnumerable<BaseItem> FromAllowList(PluginConfiguration cfg, BaseItemKind[] types)
 	{
 		string[] titleWhitelist = cfg.TitleWhitelist;
 		foreach (string text in titleWhitelist)
@@ -537,7 +537,7 @@ public class HeroBuilder
 			if (Guid.TryParse(text, out var result))
 			{
 				BaseItem itemById = _libraryManager.GetItemById(result);
-				if (itemById != null && !itemById.IsVirtualItem && ((ReadOnlySpan<BaseItemKind>)typen).Contains(itemById.GetBaseItemKind()))
+				if (itemById != null && !itemById.IsVirtualItem && ((ReadOnlySpan<BaseItemKind>)types).Contains(itemById.GetBaseItemKind()))
 				{
 					yield return itemById;
 				}
@@ -545,7 +545,7 @@ public class HeroBuilder
 			}
 			IReadOnlyList<BaseItem> itemList = _libraryManager.GetItemList(new InternalItemsQuery
 			{
-				IncludeItemTypes = typen,
+				IncludeItemTypes = types,
 				Recursive = true,
 				IsVirtualItem = false,
 				Name = text,
@@ -558,55 +558,55 @@ public class HeroBuilder
 		}
 	}
 
-	private async Task AusJellyseerrAsync(Sammler korb, PluginConfiguration cfg, SourceEntry quelle, BaseItemKind[] typen, Guid[] wurzeln, string route, User? user, CancellationToken ct)
+	private async Task FromJellyseerrAsync(Collector bucket, PluginConfiguration cfg, SourceEntry source, BaseItemKind[] types, Guid[] roots, string route, User? user, CancellationToken ct)
 	{
 		if (!cfg.JellyseerrOnlyInLibrary)
 		{
 			return;
 		}
-		int verbleibend = Math.Max(1, quelle.Take);
-		int geprueft = 0;
-		int genommen = 0;
-		int seiten = 0;
-		for (int seite = 1; seite <= 25; seite++)
+		int remaining = Math.Max(1, source.Take);
+		int checkedCount = 0;
+		int taken = 0;
+		int pages = 0;
+		for (int page = 1; page <= 25; page++)
 		{
-			if (verbleibend <= 0)
+			if (remaining <= 0)
 			{
 				break;
 			}
-			if (korb.Fertig)
+			if (bucket.Done)
 			{
 				break;
 			}
 			ct.ThrowIfCancellationRequested();
-			IReadOnlyList<TrendEntry> readOnlyList = await _jellyseerr.SeiteAsync(cfg.JellyseerrUrl, cfg.JellyseerrApiKey, route, seite, ct).ConfigureAwait(continueOnCapturedContext: false);
+			IReadOnlyList<TrendEntry> readOnlyList = await _jellyseerr.PageAsync(cfg.JellyseerrUrl, cfg.JellyseerrApiKey, route, page, ct).ConfigureAwait(continueOnCapturedContext: false);
 			if (readOnlyList.Count == 0)
 			{
 				break;
 			}
-			seiten++;
+			pages++;
 			foreach (TrendEntry item in readOnlyList)
 			{
-				if (verbleibend <= 0 || korb.Fertig)
+				if (remaining <= 0 || bucket.Done)
 				{
 					break;
 				}
 				if (!(item.Popularity < (double)cfg.JellyseerrMinPopularity))
 				{
-					geprueft++;
-					BaseItem val = TrefferZu(item.TmdbId, typen, wurzeln);
-					if (val != null && Aufnehmen(korb, val, quelle, cfg, user))
+					checkedCount++;
+					BaseItem val = FindByTmdbId(item.TmdbId, types, roots);
+					if (val != null && TryAdd(bucket, val, source, cfg, user))
 					{
-						verbleibend--;
-						genommen++;
+						remaining--;
+						taken++;
 					}
 				}
 			}
 		}
-		LoggerExtensions.LogInformation((ILogger)(object)_logger, "Seerr {Route}: {Pages} pages, {Checked} titles checked, {Taken} taken", new object[4] { route, seiten, geprueft, genommen });
+		LoggerExtensions.LogInformation((ILogger)(object)_logger, "Seerr {Route}: {Pages} pages, {Checked} titles checked, {Taken} taken", new object[4] { route, pages, checkedCount, taken });
 	}
 
-	private BaseItem? TrefferZu(int tmdbId, BaseItemKind[] typen, Guid[] wurzeln)
+	private BaseItem? FindByTmdbId(int tmdbId, BaseItemKind[] types, Guid[] roots)
 	{
 		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0005: Unknown result type (might be due to invalid IL or missing references)
@@ -619,25 +619,25 @@ public class HeroBuilder
 		//IL_0061: Expected O, but got Unknown
 		InternalItemsQuery val = new InternalItemsQuery
 		{
-			IncludeItemTypes = typen,
+			IncludeItemTypes = types,
 			Recursive = true,
 			IsVirtualItem = false,
 			Limit = 1,
 			EnableTotalRecordCount = false,
 			HasAnyProviderId = new Dictionary<string, string> { [((object)(MetadataProvider)3/*cast due to .constrained prefix*/).ToString()] = tmdbId.ToString(CultureInfo.InvariantCulture) }
 		};
-		if (wurzeln.Length != 0)
+		if (roots.Length != 0)
 		{
-			val.AncestorIds = wurzeln;
+			val.AncestorIds = roots;
 		}
 		return _libraryManager.GetItemList(val).FirstOrDefault();
 	}
 
-	private bool Passt(BaseItem item, PluginConfiguration cfg, User? user)
+	private bool Matches(BaseItem item, PluginConfiguration cfg, User? user)
 	{
 		// Library access, parental rating and blocked tags of the user, for every source: a library query limited to
 		// one library, a whitelist entry or a Seerr match would otherwise skip some of them.
-		if (user == null || !Sichtbar(item, user))
+		if (user == null || !Visible(item, user))
 		{
 			return false;
 		}
@@ -700,7 +700,7 @@ public class HeroBuilder
 		return true;
 	}
 
-	private bool Sichtbar(BaseItem item, User user)
+	private bool Visible(BaseItem item, User user)
 	{
 		try
 		{
@@ -713,12 +713,12 @@ public class HeroBuilder
 		}
 	}
 
-	private static bool Gleich(string a, string b)
+	private static bool TextEquals(string a, string b)
 	{
 		return a.Replace("-", string.Empty, StringComparison.Ordinal).Equals(b.Replace("-", string.Empty, StringComparison.Ordinal), StringComparison.OrdinalIgnoreCase);
 	}
 
-	private HeroItem Abbilden(BaseItem item, string quelle)
+	private HeroItem ToHeroItem(BaseItem item, string source)
 	{
 		//IL_0041: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0046: Unknown result type (might be due to invalid IL or missing references)
@@ -735,19 +735,19 @@ public class HeroBuilder
 		long? runTimeTicks = item.RunTimeTicks;
 		obj.RuntimeMinutes = ((runTimeTicks.HasValue && runTimeTicks.GetValueOrDefault() > 0) ? new int?((int)TimeSpan.FromTicks(item.RunTimeTicks.Value).TotalMinutes) : ((int?)null));
 		obj.Genres = item.Genres?.ToList() ?? new List<string>();
-		obj.BackdropTag = Marke(item, (ImageType)2);
-		obj.LogoTag = Marke(item, (ImageType)4);
-		obj.PosterTag = Marke(item, (ImageType)0);
-		obj.ThumbTag = Marke(item, (ImageType)5);
-		obj.Source = quelle;
+		obj.BackdropTag = ImageTag(item, (ImageType)2);
+		obj.LogoTag = ImageTag(item, (ImageType)4);
+		obj.PosterTag = ImageTag(item, (ImageType)0);
+		obj.ThumbTag = ImageTag(item, (ImageType)5);
+		obj.Source = source;
 		obj.PlayId = item.Id.ToString("N");
 		return obj;
 	}
 
-	private static string? Marke(BaseItem item, ImageType typ)
+	private static string? ImageTag(BaseItem item, ImageType imageType)
 	{
 		//IL_0001: Unknown result type (might be due to invalid IL or missing references)
-		ItemImageInfo imageInfo = item.GetImageInfo(typ, 0);
+		ItemImageInfo imageInfo = item.GetImageInfo(imageType, 0);
 		if (imageInfo != null)
 		{
 			return imageInfo.DateModified.Ticks.ToString(CultureInfo.InvariantCulture);
@@ -755,21 +755,21 @@ public class HeroBuilder
 		return null;
 	}
 
-	private static Guid GuidAus(string? wert)
+	private static Guid GuidFrom(string? value)
 	{
-		if (!Guid.TryParse((wert ?? string.Empty).Trim(), out var result))
+		if (!Guid.TryParse((value ?? string.Empty).Trim(), out var result))
 		{
 			return Guid.Empty;
 		}
 		return result;
 	}
 
-	private static Guid[] GuidsAus(string[] werte)
+	private static Guid[] GuidsFrom(string[] values)
 	{
 		List<Guid> list = new List<Guid>();
-		for (int i = 0; i < werte.Length; i++)
+		for (int i = 0; i < values.Length; i++)
 		{
-			if (Guid.TryParse(werte[i], out var result))
+			if (Guid.TryParse(values[i], out var result))
 			{
 				list.Add(result);
 			}
@@ -777,13 +777,13 @@ public class HeroBuilder
 		return list.ToArray();
 	}
 
-	private static BaseItemKind[] TypenAus(string[] namen)
+	private static BaseItemKind[] ParseTypes(string[] names)
 	{
 		//IL_001a: Unknown result type (might be due to invalid IL or missing references)
 		List<BaseItemKind> list = new List<BaseItemKind>();
-		for (int i = 0; i < namen.Length; i++)
+		for (int i = 0; i < names.Length; i++)
 		{
-			if (Enum.TryParse<BaseItemKind>(namen[i], ignoreCase: true, out BaseItemKind result))
+			if (Enum.TryParse<BaseItemKind>(names[i], ignoreCase: true, out BaseItemKind result))
 			{
 				list.Add(result);
 			}

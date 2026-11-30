@@ -1937,7 +1937,7 @@ page.setAttribute('data-mki-bound', '1');
    Server rules, mirrored in the browser. One function per rule; each names the C# it copies.
    ===================================================================================================== */
 
-/* SeerrClient.WebAdresse: the text is trimmed and must be an absolute http or https address without
+/* SeerrClient.WebAddress: the text is trimmed and must be an absolute http or https address without
    user info ("user:pass@"). The server returns it without trailing "/"; anything else counts as "not set". */
 function webAddress(v) {
     var t = String(v == null ? '' : v).trim(), u;
@@ -1946,7 +1946,7 @@ function webAddress(v) {
     if ((u.protocol !== 'http:' && u.protocol !== 'https:') || !u.hostname || u.username || u.password) return '';
     return t.replace(/\/+$/, '');
 }
-/* Validation for PublicUrl and ServerUrl: exactly what WebAdresse accepts. Empty is allowed (not set). */
+/* Validation for PublicUrl and ServerUrl: exactly what WebAddress accepts. Empty is allowed (not set). */
 function seerrUrlRule(v) {
     if (!v) return null;
     if (!/^https?:\/\//i.test(v)) return 'Start with http:// or https://';
@@ -1954,21 +1954,21 @@ function seerrUrlRule(v) {
     if (u.username || u.password) return 'Leave out the user name and password; the server ignores addresses that contain them';
     return webAddress(v) ? null : 'That is not a complete web address';
 }
-/* SeerrClient.Basis: the server address if one is set, otherwise the browser address. A server address that
+/* SeerrClient.BaseUrl: the server address if one is set, otherwise the browser address. A server address that
    is set but not valid does not fall back (the page never saves one). */
 function serverBase(c) {
     var s = c && c.ServerUrl, p = c && c.PublicUrl;
     return webAddress(String(s || '').trim() ? s : p);
 }
-/* SeerrClient.Eingerichtet: an address to reach Seerr and an API key. Without both, search, requests,
+/* SeerrClient.Configured: an address to reach Seerr and an API key. Without both, search, requests,
    single sign-on and the connection test stop (the test answers "Address or API key missing"). */
 function configured(c) { return !!serverBase(c) && String((c && c.ApiKey) || '').trim() !== ''; }
 /* SeerrBridgeController.GetConfig: the button and frame exist for users only with Enabled and a valid browser
-   address; search and requests also need Eingerichtet; the limit is clamped to 1..40 (Math.Clamp). */
+   address; search and requests also need Configured; the limit is clamped to 1..40 (Math.Clamp). */
 function clampLimit(n) { n = parseInt(n, 10); return isNaN(n) ? 8 : Math.max(1, Math.min(40, n)); }
-/* IPAddress.TryParse, as KeksBereich uses it on both host names: dotted numbers and IPv6. */
+/* IPAddress.TryParse, as CookieDomain uses it on both host names: dotted numbers and IPv6. */
 function isIpHost(h) { h = String(h || ''); return /^\d+(\.\d+){0,3}$/.test(h) || h.indexOf(':') >= 0 || /^\[.*\]$/.test(h); }
-/* SeerrBridgeController.KeksBereich: a CookieDomain that is set wins (trimmed). Otherwise the labels that the
+/* SeerrBridgeController.CookieDomainFor: a CookieDomain that is set wins (trimmed). Otherwise the labels that the
    Jellyfin host (as this browser asked for it) and the host of the browser address share from the right,
    if there are at least two, and never for an IP address. No domain means single sign-on answers
    "Jellyfin and Seerr do not share a common domain". */
@@ -2000,7 +2000,7 @@ function domainMatch(host, dom) {
     var bare = String(dom || '').replace(/^\./, '').toLowerCase(); host = String(host || '').toLowerCase();
     return !!bare && (host === bare || host.slice(-bare.length - 1) === '.' + bare);
 }
-/* Validation for Language. SeerrClient.SuchenAsync sends an empty value as "en" and anything else unchanged as
+/* Validation for Language. SeerrClient.SearchAsync sends an empty value as "en" and anything else unchanged as
    Seerr's "language=". Seerr expects a language code, optionally with a region. */
 function languageRule(v) {
     if (!v) return null;
@@ -2054,7 +2054,7 @@ var PLUGIN_ID = 'b7d41e02-9c58-4f6a-8d13-5a2c7e9f4610';
 var conn = { state: 'idle' };          /* last connection test: idle | busy | done | error | refused */
 var testSeq = 0, visible = false;
 var facts = { qc: null, legacy: null }; /* QuickConnect/Enabled and the server's EnableLegacyAuthorization (null: unknown) */
-var STATUS = { neu: 'Not requested yet', vorhanden: 'In your library', teilweise: 'Partly in your library', 'in Arbeit': 'Being fetched', angefragt: 'Already requested' };
+var STATUS = { new: 'Not requested yet', available: 'In your library', partial: 'Partly in your library', 'processing': 'Being fetched', requested: 'Already requested' };
 
 var kit = MkiKit(page, {
     pluginId: PLUGIN_ID,
@@ -2100,7 +2100,7 @@ function b(t) { return el('b', null, t); }
 function bare(u) { return String(u || '').replace(/^https?:\/\//i, ''); }
 
 /* ---------- confirmations (from the C# consequences) ---------- */
-/* An empty key makes SeerrClient.Eingerichtet false: search returns nothing, requests are refused, single
+/* An empty key makes SeerrClient.Configured false: search returns nothing, requests are refused, single
    sign-on cannot reach Seerr. GetConfig still shows the button and frame, which only need the browser address. */
 function confirmKey(to, from) {
     if (String(to || '').trim() !== '' || String(from || '').trim() === '') return true;
@@ -2112,7 +2112,7 @@ function confirmKey(to, from) {
         ok: 'Remove the key', okIcon: 'key_off', icon: 'key_off', tone: 'bad', danger: true
     });
 }
-/* SeerrClient.AnfragenAsync without MapUsers: no account lookup and no X-API-User header, so Seerr treats the
+/* SeerrClient.RequestAsync without MapUsers: no account lookup and no X-API-User header, so Seerr treats the
    request as one by the owner of the API key and applies that account's permissions. */
 function confirmMapUsers(to, from) {
     if (to !== false || from === false) return true;
@@ -2122,7 +2122,7 @@ function confirmMapUsers(to, from) {
     if (S('AllowRequests') === false) body.push('Requests from the results are off at the moment, so this takes effect once they are turned on.');
     return kit.confirm({ title: 'Request everything as the API key\'s account?', body: body, ok: 'Turn off', okIcon: 'person_off', icon: 'group', tone: 'warn' });
 }
-/* LegacyAuthHeader.Uebersetzen: off, nothing is translated. With Jellyfin's own EnableLegacyAuthorization on,
+/* LegacyAuthHeader.Translate: off, nothing is translated. With Jellyfin's own EnableLegacyAuthorization on,
    the bridge never acts anyway, so there is nothing to ask. */
 function confirmLegacy(to, from) {
     if (to !== false || from === false || facts.legacy === true) return true;
@@ -2317,7 +2317,7 @@ function trySearch() {
                 var bits = [tv ? 'Series' : 'Movie']; if (it.year) bits.push(String(it.year)); if (typeof it.rating === 'number' && it.rating > 0) bits.push('rated ' + it.rating);
                 m.appendChild(el('span', 'sbr-res__meta', bits.join(' · ')));
                 var chips = el('span', 'sbr-res__chips'), st = STATUS[it.status] || String(it.status || '');
-                var stc = el('span', 'mk-chip ' + (it.status === 'vorhanden' ? 'mk-chip--ok' : it.status === 'neu' ? 'mk-chip--plain' : 'mk-chip--info')); stc.appendChild(el('span', null, st)); chips.appendChild(stc);
+                var stc = el('span', 'mk-chip ' + (it.status === 'available' ? 'mk-chip--ok' : it.status === 'new' ? 'mk-chip--plain' : 'mk-chip--info')); stc.appendChild(el('span', null, st)); chips.appendChild(stc);
                 if (it.requestable) { var rc = el('span', 'mk-chip mk-chip--accent'); rc.appendChild(ic('add_circle')); rc.appendChild(el('span', null, 'Request button')); chips.appendChild(rc); }
                 m.appendChild(chips); li.appendChild(m);
                 list.appendChild(li);

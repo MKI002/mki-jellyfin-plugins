@@ -51,8 +51,8 @@ public class UserEvents : IEventConsumer<UserPasswordChangedEventArgs>, IEventCo
 	public Task OnEvent(UserCreatedEventArgs eventArgs)
 	{
 		// A guest account of MKI Guest Pass: it never has a password, so "new users must change" cannot apply.
-		var neu = _users.GetUserById(eventArgs.Argument.Id);
-		if (Policy.IsGuest(neu ?? eventArgs.Argument))
+		var current = _users.GetUserById(eventArgs.Argument.Id);
+		if (Policy.IsGuest(current ?? eventArgs.Argument))
 		{
 			return Task.CompletedTask;
 		}

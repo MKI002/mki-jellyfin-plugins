@@ -42,7 +42,7 @@ public class MediaHeroController : ControllerBase
 		// Every list is built for and shown to one user only. Responses must not be reused for anyone else.
 		((ControllerBase)this).Response.Headers.CacheControl = ("private, no-cache");
 		((ControllerBase)this).Response.Headers.Vary = ("Authorization");
-		Guid id = NutzerId();
+		Guid id = UserId();
 		User user = (id == Guid.Empty) ? null : _userManager.GetUserById(id);
 		// API keys belong to no user, and with the banner switched off only administrators (the preview) get a list.
 		if (user == null || (!cfg.Enabled && !user.HasPermission(PermissionKind.IsAdministrator)))
@@ -50,12 +50,12 @@ public class MediaHeroController : ControllerBase
 			return (ActionResult)new JsonResult((object)new HeroPayload
 			{
 				Items = Array.Empty<HeroItem>(),
-				Display = Anzeige(cfg)
+				Display = DisplaySettings(cfg)
 			});
 		}
-		HeroBuilder.Stand stand = await _builder.GetAsync(user, ct).ConfigureAwait(continueOnCapturedContext: false);
-		IReadOnlyList<HeroItem> items = _builder.Sichtbar(stand, user);
-		string eTag = "\"" + user.Id.ToString("N") + "-" + stand.BuiltUtc.Ticks.ToString(CultureInfo.InvariantCulture) + "-" + items.Count.ToString(CultureInfo.InvariantCulture) + "\"";
+		HeroBuilder.Snapshot snapshot = await _builder.GetAsync(user, ct).ConfigureAwait(continueOnCapturedContext: false);
+		IReadOnlyList<HeroItem> items = _builder.Visible(snapshot, user);
+		string eTag = "\"" + user.Id.ToString("N") + "-" + snapshot.BuiltUtc.Ticks.ToString(CultureInfo.InvariantCulture) + "-" + items.Count.ToString(CultureInfo.InvariantCulture) + "\"";
 		if (((IDictionary<string, StringValues>)((ControllerBase)this).Request.Headers).TryGetValue("If-None-Match", out StringValues value) && value.ToString() == eTag)
 		{
 			return (ActionResult)(object)((ControllerBase)this).StatusCode(304);
@@ -64,8 +64,8 @@ public class MediaHeroController : ControllerBase
 		return (ActionResult)new JsonResult((object)new HeroPayload
 		{
 			Items = items,
-			BuiltAtUnix = new DateTimeOffset(stand.BuiltUtc, TimeSpan.Zero).ToUnixTimeSeconds(),
-			Display = Anzeige(cfg)
+			BuiltAtUnix = new DateTimeOffset(snapshot.BuiltUtc, TimeSpan.Zero).ToUnixTimeSeconds(),
+			Display = DisplaySettings(cfg)
 		});
 	}
 
@@ -75,7 +75,7 @@ public class MediaHeroController : ControllerBase
 	{
 		//IL_001f: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0025: Expected O, but got Unknown
-		return (ActionResult)new JsonResult(Anzeige(((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration()));
+		return (ActionResult)new JsonResult(DisplaySettings(((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration()));
 	}
 
 	[HttpPost("refresh")]
@@ -90,17 +90,17 @@ public class MediaHeroController : ControllerBase
 	[AllowAnonymous]
 	public ActionResult GetScript()
 	{
-		return Datei("mediahero.js", "application/javascript; charset=utf-8");
+		return ServeFile("mediahero.js", "application/javascript; charset=utf-8");
 	}
 
 	[HttpGet("client.css")]
 	[AllowAnonymous]
 	public ActionResult GetStyle()
 	{
-		return Datei("mediahero.css", "text/css; charset=utf-8");
+		return ServeFile("mediahero.css", "text/css; charset=utf-8");
 	}
 
-	private ActionResult Datei(string name, string typ)
+	private ActionResult ServeFile(string name, string contentType)
 	{
 		//IL_0057: Unknown result type (might be due to invalid IL or missing references)
 		Assembly executingAssembly = Assembly.GetExecutingAssembly();
@@ -115,10 +115,10 @@ public class MediaHeroController : ControllerBase
 			return (ActionResult)(object)((ControllerBase)this).NotFound();
 		}
 		((ControllerBase)this).Response.Headers.CacheControl = ("public, max-age=300");
-		return (ActionResult)(object)((ControllerBase)this).File(manifestResourceStream, typ);
+		return (ActionResult)(object)((ControllerBase)this).File(manifestResourceStream, contentType);
 	}
 
-	private Guid NutzerId()
+	private Guid UserId()
 	{
 		if (!Guid.TryParse(PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "Jellyfin-UserId") ?? PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "http://schemas.xmlsoap.org/ws/2005/05/identity/claims/nameidentifier"), out var result))
 		{
@@ -127,7 +127,7 @@ public class MediaHeroController : ControllerBase
 		return result;
 	}
 
-	private static object Anzeige(PluginConfiguration c)
+	private static object DisplaySettings(PluginConfiguration c)
 	{
 		return new
 		{

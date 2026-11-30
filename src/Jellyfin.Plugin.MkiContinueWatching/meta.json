@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.0.0.0",
-  "changelog": "First release. A Remove button on Continue Watching cards in the web client (on hover next to Mark played and Favorite, always visible on touch screens), with Undo. Optional daily auto cleanup of videos a user has not played for a set number of days, with a preview of what it would clear, Clean up now, and Undo for every run. Only the resume position is cleared; nothing is deleted or marked as watched. Everything starts turned off."
+  "version": "1.0.1.0",
+  "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept."
 }

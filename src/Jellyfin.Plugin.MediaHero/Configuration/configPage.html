@@ -700,7 +700,7 @@
 #MediaHeroConfig .mh-mon { display: grid; grid-template-columns: minmax(0, 1fr) 250px; gap: 14px; align-items: start; }
 #MediaHeroConfig .mh-stage { position: relative; overflow: hidden; border-radius: 10px; background: #08090b; border: 1px solid var(--mk-line); height: 200px; }
 #MediaHeroConfig .mh-screen { position: absolute; left: 0; top: 0; transform-origin: 0 0; color: #fff; font-size: 16px; line-height: normal; text-align: left; }
-#MediaHeroConfig .mh-screen.is-fresh .mh-folie, #MediaHeroConfig .mh-screen.is-fresh .mh-bild, #MediaHeroConfig .mh-screen.is-fresh .mh-punkt { transition: none !important; animation: none !important; }
+#MediaHeroConfig .mh-screen.is-fresh .mh-slide, #MediaHeroConfig .mh-screen.is-fresh .mh-image, #MediaHeroConfig .mh-screen.is-fresh .mh-dot { transition: none !important; animation: none !important; }
 #MediaHeroConfig .mh-stage__msg { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; padding: 16px; text-align: center; font-size: .88rem; color: rgba(255,255,255,.72); }
 #MediaHeroConfig .mh-stage__msg[hidden] { display: none; }
 #MediaHeroConfig .mh-stage__msg .mk-btn { color: #fff; border-color: rgba(255,255,255,.3); background: rgba(255,255,255,.08); }
@@ -1296,7 +1296,7 @@
     <div class="mk-card__body">
       <div class="mk-field" data-find="css style stylesheet custom code advanced">
         <label class="mk-field__label" for="mhCss">Custom CSS</label>
-        <textarea class="mk-textarea mk-code" id="mhCss" data-key="CustomCss" data-label="Custom CSS" data-validate="css" spellcheck="false" rows="6" placeholder=".mh-titel { letter-spacing: .02em; }"></textarea>
+        <textarea class="mk-textarea mk-code" id="mhCss" data-key="CustomCss" data-label="Custom CSS" data-validate="css" spellcheck="false" rows="6" placeholder=".mh-title { letter-spacing: .02em; }"></textarea>
         <span class="mk-msg" data-auto></span>
       </div>
     </div>
@@ -2254,7 +2254,7 @@ var SOURCES = [
 var SRC_BY = {};
 SOURCES.forEach(function (s) { SRC_BY[s.k] = s; });
 
-/* Settings the banner reads, and the name the server hands them to the banner under (MediaHeroController.Anzeige). */
+/* Settings the banner reads, and the name the server hands them to the banner under (MediaHeroController.DisplaySettings). */
 var DISPLAY = {
     Layout: 'layout', Transition: 'transition', Indicator: 'indicator', HeightVh: 'heightVh', MaxHeightPx: 'maxHeightPx',
     CornerRadius: 'cornerRadius', ScrimStrength: 'scrimStrength', BottomFadePercent: 'bottomFadePercent',
@@ -2788,8 +2788,8 @@ function stageMsg() {
     if (!inst) host.textContent = '';
 }
 function currentIndex() {
-    var f = $$('.mh-folie', host);
-    for (var i = 0; i < f.length; i++) if (f[i].classList.contains('mh-aktiv')) return i;
+    var f = $$('.mh-slide', host);
+    for (var i = 0; i < f.length; i++) if (f[i].classList.contains('mh-active')) return i;
     return 0;
 }
 function schedulePreview() {
@@ -2802,10 +2802,10 @@ function renderPreview() {
     stageMsg();
     if (!kit.loaded() || itemsState !== 'ok' || !window.MediaHero) { syncPlay(); return; }
     var keep = currentIndex();
-    if (inst) { inst.zerstoeren(); inst = null; } else host.textContent = '';
+    if (inst) { inst.destroy(); inst = null; } else host.textContent = '';
     screen.classList.add('is-fresh');
-    inst = window.MediaHero.render(host, items, display(), { vorschau: true, ohneAblauf: true });
-    if (inst && keep > 0 && keep < items.length) inst.zeige(keep);
+    inst = window.MediaHero.render(host, items, display(), { preview: true, passive: true });
+    if (inst && keep > 0 && keep < items.length) inst.show(keep);
     $$('button, a', host).forEach(function (x) { x.tabIndex = -1; });
     fit();
     requestAnimationFrame(function () { requestAnimationFrame(function () { screen.classList.remove('is-fresh'); }); });
@@ -2824,10 +2824,10 @@ function fit() {
 }
 function step(d) {
     if (!inst || items.length < 2) return;
-    inst.zeige((currentIndex() + d + items.length) % items.length, true);
+    inst.show((currentIndex() + d + items.length) % items.length, true);
     updateNow(); syncPlay();
 }
-function jump(i) { if (!inst) return; inst.zeige(i, true); updateNow(); syncPlay(); }
+function jump(i) { if (!inst) return; inst.show(i, true); updateNow(); syncPlay(); }
 function autoReason() {
     if (items.length < 2) return items.length ? 'one title only' : '';
     if (!kit.value('Autoplay')) return 'Advance automatically is off';
@@ -2841,7 +2841,7 @@ function syncPlay() {
     if (run) {
         playTimer = setInterval(function () {
             if (hovering && kit.value('PauseOnHover')) return;
-            if (inst) { inst.zeige((currentIndex() + 1) % items.length); updateNow(); }
+            if (inst) { inst.show((currentIndex() + 1) % items.length); updateNow(); }
         }, Math.max(2, +kit.value('IntervalSeconds') || 9) * 1000);
     }
     [$('#mhPlay'), $('#mhDockPlay')].forEach(function (bt) {
@@ -2861,7 +2861,7 @@ function updateNow() {
     fill($('#mhNowMeta'), it ? (i + 1) + ' of ' + items.length + ' · ' + sourceName(it.Source) + (reason && reason !== 'one title only' ? ' · ' + reason : userPaused ? ' · paused' : '') : itemsState === 'ok' && !items.length ? 'Your list is empty, so the banner shows this message' : '');
     fill($('#mhDockTitle'), it ? it.Name : '');
     $$('button', $('#mhOnair')).forEach(function (bt, n) { bt.setAttribute('aria-current', String(!!inst && n === i)); });
-    var art = it && window.MediaHero ? window.MediaHero.bildUrl(it, 'Backdrop', 960) : null;
+    var art = it && window.MediaHero ? window.MediaHero.imageUrl(it, 'Backdrop', 960) : null;
     $('#mhPad').style.backgroundImage = art ? 'url("' + art + '")' : '';
 }
 function renderList() {
@@ -2893,7 +2893,7 @@ $('#mhDockPlay').addEventListener('click', function () { userPaused = !userPause
     st.addEventListener('click', function () { setTimeout(function () { updateNow(); syncPlay(); }, 0); });
     st.addEventListener('touchend', function () { setTimeout(function () { updateNow(); syncPlay(); }, 0); }, { passive: true });
 });
-dockStage.addEventListener('click', function (e) { if (!e.target.closest('.mh-punkt')) backToMonitor(); });
+dockStage.addEventListener('click', function (e) { if (!e.target.closest('.mh-dot')) backToMonitor(); });
 $('#mhDockUp').addEventListener('click', backToMonitor);
 $('#mhDockClose').addEventListener('click', function () { setPinned(false); kit.toast('Mini preview off. The Mini preview button at the live preview brings it back.', { icon: 'picture_in_picture_alt' }); });
 $('#mhPin').addEventListener('click', function () { setPinned(!pinned); });
@@ -3013,7 +3013,7 @@ function drawAnatomy() {
     var m = it && it.RuntimeMinutes ? it.RuntimeMinutes : 0, hh = Math.floor(m / 60);
     fill($('#mhAnatRuntime'), m ? (hh ? hh + ' h ' : '') + (m % 60) + ' min' : 'Runtime');
     fill($('#mhAnatGenres'), it && it.Genres && it.Genres.length ? it.Genres.slice(0, 3).join(' · ') : 'Genres');
-    var art = it && window.MediaHero ? window.MediaHero.bildUrl(it, 'Backdrop', 960) : null;
+    var art = it && window.MediaHero ? window.MediaHero.imageUrl(it, 'Backdrop', 960) : null;
     $('#mhAnatBg').style.backgroundImage = art ? 'url("' + art + '")' : '';
     var lines = $('#mhAnatLines'), n = Math.max(1, Math.min(8, +kit.value('OverviewLines') || 3));
     lines.textContent = '';
@@ -3327,7 +3327,7 @@ page.addEventListener('viewdestroy', function () {
     window.removeEventListener('resize', onResize);
     if (io) io.disconnect();
     clearInterval(playTimer); clearTimeout(refreshTimer);
-    if (inst) { inst.zerstoeren(); inst = null; }
+    if (inst) { inst.destroy(); inst = null; }
 });
 $('#mhPin').setAttribute('aria-pressed', String(pinned));
 syncPlay();
