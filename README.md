@@ -20,7 +20,7 @@ transcoded for a laptop, passwords with no rules, and a sign-in page that shows 
 Each has a settings page with a live preview or a plain account of what it is about to change.
 
 <p align="center">
-  <img src="docs/readme/tour.gif" width="100%" alt="A walk through three settings pages: the banner preview of Media Hero changing its layout, the sign-in showcase switching style, and the device list of Screen Fit.">
+  <img src="docs/readme/tour.webp" width="100%" alt="A walk through three settings pages: the banner preview of Media Hero changing its layout, the sign-in showcase switching style, and the device list of Screen Fit.">
 </p>
 
 <sub>The real settings pages, running in a browser without a server. Every title, user and device on this page is made-up example data; the same pages are <a href="https://mki002.github.io/mki-jellyfin-plugins/">open to click through</a>.</sub>

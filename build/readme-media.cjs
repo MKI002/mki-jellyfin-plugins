@@ -1,8 +1,10 @@
 // Makes the pictures and the clip the README shows (docs/readme), from the settings page demos.
 //   node build/readme-media.cjs            everything
 //   node build/readme-media.cjs --stills   leave the clip as it is
+//   node build/readme-media.cjs --clip     only the clip
 // Needs Python 3 (to build the demo site, which fetches its fonts from npm), Node with Playwright
-// and Chromium, and ffmpeg for the clip. All data shown is the made-up example data in demo/mocks.
+// and Chromium, and ffmpeg with libwebp for the clip. All data shown is the made-up example data
+// in demo/mocks.
 const { chromium } = require("playwright");
 const { execFileSync } = require("child_process");
 const fs = require("fs");
@@ -47,18 +49,14 @@ const POINTER = () => {
   if (document.body) make(); else document.addEventListener("DOMContentLoaded", make);
 };
 
-async function open(browser, { width, height, scale = 2, pointer = false, video = false }) {
-  const ctx = await browser.newContext({
-    viewport: { width, height }, deviceScaleFactor: scale, locale: "en-GB", colorScheme: "dark",
-    ...(video ? { recordVideo: { dir: WORK, size: { width, height } } } : {}),
-  });
-  const born = Date.now();
+async function open(browser, { width, height, scale = 2, pointer = false }) {
+  const ctx = await browser.newContext({ viewport: { width, height }, deviceScaleFactor: scale, locale: "en-GB", colorScheme: "dark" });
   if (pointer) await ctx.addInitScript(POINTER);
   await ctx.route(DEMO + "**", serve(SITE));
   const page = await ctx.newPage();
   const go = async (name, wait = 2200) => { await page.goto(DEMO + name + ".html"); await page.waitForTimeout(wait); };
   const tab = async (text) => { await page.locator("[role=tab],.mk-tab").filter({ hasText: text }).first().click(); await page.waitForTimeout(1000); };
-  return { ctx, page, go, tab, born };
+  return { ctx, page, go, tab };
 }
 
 // The cards with these titles, with a little of the page around them.
@@ -118,23 +116,67 @@ async function stills(browser) {
   const ctx = await browser.newContext({ viewport: { width: 1400, height: 1000 }, deviceScaleFactor: 2 });
   await ctx.route(LAYOUT + "**", serve(SRC, { "/raw/": RAW, "/fonts/": path.join(SITE, "fonts") }));
   const page = await ctx.newPage();
-  const lay = async (file, out) => {
+  const lay = async (file, out, scale = "device") => {
     await page.goto(LAYOUT + file);
     await page.waitForLoadState("networkidle");
     await page.evaluate(() => document.fonts.ready);
-    await page.locator("#c").screenshot({ path: path.join(OUT, out), omitBackground: true });
+    await page.locator("#c").screenshot({ path: path.join(OUT, out), omitBackground: true, scale });
   };
   await lay("styles.html", "loginshowcase.png");
+  await lay("social.html", "social-preview.png", "css"); // GitHub wants exactly 1280 x 640
   for (const [name, size] of Object.entries(sizes)) {
     await lay(`panel.html?src=${name}&w=${size.width}${size.fade ? "&fade=1" : ""}`, name + ".png");
   }
   await ctx.close();
 }
 
-async function tour(browser) {
-  const s = await open(browser, { width: 1280, height: 800, scale: 1, pointer: true, video: true });
+// The clip is filmed at twice the size of the window, frame by frame, and stored as animated
+// WebP. A screen recording at normal size turned into a GIF came out blurry and speckled: a GIF
+// holds 256 colours and has to fake the rest with dots. WebP keeps every colour.
+const FILM = 2; // device pixels per CSS pixel while filming
+const CLIP_WIDTH = 1760; // the README column is about 880 wide, so this is sharp on a 2x screen
+const CLIP_FPS = 20;
+
+// Chromium only hands out frames at the real screen density, not at an emulated one, so the
+// browser that films is started with that density (see tour) and its page is opened without one.
+async function film(page, { width, height }) {
+  const dir = fs.mkdtempSync(path.join(WORK, "frames-"));
+  const frames = [];
+  const cdp = await page.context().newCDPSession(page);
+  cdp.on("Page.screencastFrame", (e) => {
+    const file = path.join(dir, String(frames.length).padStart(5, "0") + ".jpg");
+    fs.writeFileSync(file, Buffer.from(e.data, "base64"));
+    frames.push({ file, at: e.metadata.timestamp });
+    cdp.send("Page.screencastFrameAck", { sessionId: e.sessionId }).catch(() => {});
+  });
+  await cdp.send("Page.startScreencast", { format: "jpeg", quality: 95, everyNthFrame: 1, maxWidth: width * FILM, maxHeight: height * FILM });
+  return async () => {
+    await page.waitForTimeout(150);
+    await cdp.send("Page.stopScreencast");
+    return frames;
+  };
+}
+
+// Frames arrive only when the page changes, each with its own time, so ffmpeg is told how long
+// every one stays up and evens them out to a steady rate.
+function webp(frames, out, quality = 80) {
+  const list = path.join(path.dirname(frames[0].file), "list.txt");
+  const lines = ["ffconcat version 1.0"];
+  frames.forEach((f, i) => {
+    const next = frames[i + 1];
+    lines.push(`file '${f.file}'`, `duration ${(next ? Math.max(next.at - f.at, 0.001) : 1.2).toFixed(4)}`);
+  });
+  lines.push(`file '${frames[frames.length - 1].file}'`);
+  fs.writeFileSync(list, lines.join("\n") + "\n");
+  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-f", "concat", "-safe", "0", "-i", list, "-vf", `fps=${CLIP_FPS},scale=${CLIP_WIDTH}:-2:flags=lanczos`,
+    "-c:v", "libwebp_anim", "-lossless", "0", "-q:v", String(quality), "-compression_level", "6", "-loop", "0", path.join(OUT, out)]);
+}
+
+async function tour() {
+  const browser = await chromium.launch({ args: [`--force-device-scale-factor=${FILM}`] });
+  const size = { width: 1280, height: 800 };
+  const s = await open(browser, { ...size, scale: undefined, pointer: true });
   const { page } = s;
-  const secs = () => (Date.now() - s.born) / 1000;
   const press = async (locator, after) => {
     const b = await locator.boundingBox();
     await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2, { steps: 18 });
@@ -145,7 +187,7 @@ async function tour(browser) {
   await s.go("mediahero", 2500);
   await pickSlide(page);
   await page.mouse.move(700, 300);
-  const from = secs();
+  const stop = await film(page, size);
   await page.mouse.move(640, 620, { steps: 25 });
   await page.waitForTimeout(1200);
   await press(page.locator("#mhNextSlide"), 1500);
@@ -165,20 +207,22 @@ async function tour(browser) {
   await nav("screenfit", 1000);
   await page.mouse.wheel(0, 620);
   await page.waitForTimeout(1800);
-  const to = secs();
-  const video = await page.video().path();
+  webp(await stop(), "tour.webp");
   await s.ctx.close();
-  const filter = "fps=10,scale=800:-1:flags=lanczos,split[a][b];[a]palettegen=max_colors=96:stats_mode=diff[p];[b][p]paletteuse=dither=bayer:bayer_scale=4:diff_mode=rectangle";
-  execFileSync("ffmpeg", ["-y", "-loglevel", "error", "-ss", String(from), "-to", String(to), "-i", video, "-filter_complex", filter, path.join(OUT, "tour.gif")]);
+  await browser.close();
 }
 
 (async () => {
   execFileSync("python3", [path.join(ROOT, "build", "demo.py"), "--out", SITE, "--fetch-fonts"], { stdio: "inherit" });
   fs.mkdirSync(RAW, { recursive: true });
-  const browser = await chromium.launch();
-  if (!process.argv.includes("--clip")) await stills(browser);
-  if (!process.argv.includes("--stills")) await tour(browser);
-  await browser.close();
-  fs.rmSync(WORK, { recursive: true, force: true });
+  if (!process.argv.includes("--clip")) {
+    const browser = await chromium.launch();
+    await stills(browser);
+    await browser.close();
+  }
+  if (!process.argv.includes("--stills")) await tour();
+  // KEEP_WORK=1 leaves the raw pictures and the filmed frames in place, to try other settings.
+  if (!process.env.KEEP_WORK) fs.rmSync(WORK, { recursive: true, force: true });
+  else console.log("kept " + WORK);
   console.log("wrote " + OUT);
 })().catch((e) => { console.error(e); process.exit(1); });
