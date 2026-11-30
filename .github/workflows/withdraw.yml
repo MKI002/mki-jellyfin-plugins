@@ -1,0 +1,81 @@
+name: Withdraw
+
+# Run from the Actions tab to take something back out of GitHub Releases.
+# - asset: a release asset to delete from the release "tag" (leave empty to skip).
+# - notes: new release notes for "tag" (leave empty to keep them).
+# - delete_release: delete the whole release and its tag. Cannot be undone.
+# - delete_branch: a branch to delete (never main). Cannot be undone.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag, for example v1.2.3
+        required: true
+      asset:
+        description: File name of the asset to delete from that release
+        required: false
+        default: ""
+      notes:
+        description: New release notes (empty keeps the current ones)
+        required: false
+        default: ""
+      delete_release:
+        description: Delete the whole release and its tag
+        type: boolean
+        default: false
+      delete_branch:
+        description: Branch to delete (optional, never main)
+        required: false
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  withdraw:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+      REPO: ${{ github.repository }}
+      TAG: ${{ inputs.tag }}
+      ASSET: ${{ inputs.asset }}
+      NOTES: ${{ inputs.notes }}
+      DELETE_RELEASE: ${{ inputs.delete_release }}
+      BRANCH: ${{ inputs.delete_branch }}
+    steps:
+      - name: Check inputs
+        run: |
+          if ! printf '%s' "$TAG" | grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "Tag must look like v1.2.3, got: $TAG"; exit 1
+          fi
+          if [ "$BRANCH" = "main" ]; then echo "main is never deleted"; exit 1; fi
+      - name: Delete asset
+        if: inputs.asset != ''
+        run: |
+          id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq ".assets[] | select(.name == env.ASSET) | .id")
+          if [ -z "$id" ]; then echo "No asset $ASSET on $TAG (already gone)"; exit 0; fi
+          gh api -X DELETE "repos/$REPO/releases/assets/$id"
+          echo "Deleted $ASSET from $TAG"
+      - name: Replace notes
+        if: inputs.notes != '' && !inputs.delete_release
+        run: |
+          id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id)
+          gh api -X PATCH "repos/$REPO/releases/$id" -f body="$NOTES" > /dev/null
+          echo "Notes of $TAG replaced"
+      - name: Delete release and tag
+        if: inputs.delete_release
+        run: |
+          if id=$(gh api "repos/$REPO/releases/tags/$TAG" --jq .id 2>/dev/null); then
+            gh api -X DELETE "repos/$REPO/releases/$id"; echo "Release $TAG deleted"
+          fi
+          if gh api "repos/$REPO/git/ref/tags/$TAG" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/tags/$TAG"; echo "Tag $TAG deleted"
+          fi
+      - name: Delete branch
+        if: inputs.delete_branch != ''
+        run: |
+          if gh api "repos/$REPO/git/ref/heads/$BRANCH" > /dev/null 2>&1; then
+            gh api -X DELETE "repos/$REPO/git/refs/heads/$BRANCH"; echo "Branch $BRANCH deleted"
+          else
+            echo "No branch $BRANCH (already gone)"
+          fi

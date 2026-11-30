@@ -101,6 +101,9 @@ bump.
    next tag, for example `v1.7.1`.
 4. Check that `manifest.json` on main lists the new versions and that the release has a zip for each.
 
+To take something back out of Releases (a withdrawn plugin's zip, its notes, a whole release and tag, or an old
+branch), run **Actions → Withdraw → Run workflow**. Never delete a release whose zip `manifest.json` still points to.
+
 ## A new plugin
 
 In addition to the steps above:
