@@ -1,4 +1,5 @@
 using System;
+using System.Text;
 using System.Collections.Generic;
 using System.Text.RegularExpressions;
 using System.Threading.Tasks;
@@ -96,8 +97,23 @@ public class LegacyAuthHeader : IStartupFilter
 			if (!_reported)
 			{
 				_reported = true;
-				LoggerExtensions.LogInformation((ILogger)(object)_logger, "Translated legacy auth header (first seen from {Path}) - older apps like Seerr can sign in again", new object[1] { ((object)context.Request.Path/*cast due to .constrained prefix*/).ToString() });
+				LoggerExtensions.LogInformation((ILogger)(object)_logger, "Translated legacy auth header (first seen from {Path}) - older apps like Seerr can sign in again", new object[1] { SafeForLog(context.Request.Path.ToString()) });
 			}
 		}
+	}
+
+	// The path is URL-decoded and can hold line breaks or other control characters: keep them out of the log.
+	private static string SafeForLog(string value)
+	{
+		var sb = new StringBuilder(Math.Min(value.Length, 200));
+		foreach (char ch in value)
+		{
+			if (sb.Length >= 200)
+			{
+				break;
+			}
+			sb.Append(char.IsControl(ch) ? '?' : ch);
+		}
+		return sb.ToString();
 	}
 }
