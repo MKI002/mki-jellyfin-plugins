@@ -219,8 +219,10 @@ public class SeerrClient
 		{
 			return (Ok: false, Text: "Unknown media type");
 		}
+		// Only the two known values go into the body, never the caller's own text.
+		string knownType = mediaType == "tv" ? "tv" : "movie";
 		StringBuilder body = new StringBuilder();
-		body.Append("{\"mediaType\":\"").Append(mediaType).Append("\",\"mediaId\":")
+		body.Append("{\"mediaType\":\"").Append(knownType).Append("\",\"mediaId\":")
 			.Append(tmdbId.ToString(CultureInfo.InvariantCulture));
 		if (mediaType == "tv")
 		{
