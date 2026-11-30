@@ -1,6 +1,6 @@
 namespace Jellyfin.Plugin.SeerrBridge.Api;
 
-public class AnfrageRumpf
+public class RequestBody
 {
 	public string MediaType { get; set; } = string.Empty;
 

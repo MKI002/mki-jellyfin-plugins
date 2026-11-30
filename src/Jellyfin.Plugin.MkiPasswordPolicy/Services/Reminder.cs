@@ -15,7 +15,7 @@ public class Reminder : IHostedService, IDisposable
 
 	private readonly ILogger<Reminder> _logger;
 
-	private Timer? _uhr;
+	private Timer? _timer;
 
 	public Reminder(Enforcer enforcer, ILogger<Reminder> logger)
 	{
@@ -26,20 +26,20 @@ public class Reminder : IHostedService, IDisposable
 	public Task StartAsync(CancellationToken cancellationToken)
 	{
 		Plugin.ConfigSaved += Tick;
-		_uhr = new Timer(_ => Tick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
+		_timer = new Timer(_ => Tick(), null, TimeSpan.FromSeconds(5), TimeSpan.FromMinutes(1));
 		return Task.CompletedTask;
 	}
 
 	public Task StopAsync(CancellationToken cancellationToken)
 	{
 		Plugin.ConfigSaved -= Tick;
-		_uhr?.Change(Timeout.Infinite, Timeout.Infinite);
+		_timer?.Change(Timeout.Infinite, Timeout.Infinite);
 		return Task.CompletedTask;
 	}
 
 	public void Dispose()
 	{
-		_uhr?.Dispose();
+		_timer?.Dispose();
 		GC.SuppressFinalize(this);
 	}
 

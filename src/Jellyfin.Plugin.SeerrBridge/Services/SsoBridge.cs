@@ -22,53 +22,53 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SeerrBridge.Services;
 
-public class SsoBruecke : IStartupFilter
+public class SsoBridge : IStartupFilter
 {
 	// A sign-in body is a few hundred bytes. Bigger ones are left to Jellyfin unread.
-	private const int MaxRumpf = 16 * 1024;
+	private const int MaxBody = 16 * 1024;
 
-	private static readonly ConcurrentDictionary<string, Ausweis> Ausweise = new ConcurrentDictionary<string, Ausweis>(StringComparer.Ordinal);
+	private static readonly ConcurrentDictionary<string, Ticket> Tickets = new ConcurrentDictionary<string, Ticket>(StringComparer.Ordinal);
 
-	private readonly IServiceProvider _dienste;
+	private readonly IServiceProvider _services;
 
-	private readonly ILogger<SsoBruecke> _logger;
+	private readonly ILogger<SsoBridge> _logger;
 
-	public SsoBruecke(IServiceProvider dienste, ILogger<SsoBruecke> logger)
+	public SsoBridge(IServiceProvider services, ILogger<SsoBridge> logger)
 	{
-		_dienste = dienste;
+		_services = services;
 		_logger = logger;
 	}
 
-	public static string Ausstellen(Guid userId, string benutzer)
+	public static string Issue(Guid userId, string user)
 	{
-		Aufraeumen();
+		Prune();
 		string text = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
-		Ausweise[text] = new Ausweis(userId, benutzer, DateTime.UtcNow.AddMinutes(1.0));
+		Tickets[text] = new Ticket(userId, user, DateTime.UtcNow.AddMinutes(1.0));
 		return text;
 	}
 
-	private static void Aufraeumen()
+	private static void Prune()
 	{
-		foreach (KeyValuePair<string, Ausweis> item in Ausweise)
+		foreach (KeyValuePair<string, Ticket> item in Tickets)
 		{
-			if (item.Value.GueltigBis < DateTime.UtcNow)
+			if (item.Value.ValidUntil < DateTime.UtcNow)
 			{
-				Ausweise.TryRemove(item.Key, out Ausweis _);
+				Tickets.TryRemove(item.Key, out Ticket _);
 			}
 		}
 	}
 
-	private static Ausweis? Einloesen(string? schluessel, string? benutzer)
+	private static Ticket? Redeem(string? key, string? user)
 	{
-		if (string.IsNullOrEmpty(schluessel) || !Ausweise.TryRemove(schluessel, out Ausweis value))
+		if (string.IsNullOrEmpty(key) || !Tickets.TryRemove(key, out Ticket value))
 		{
 			return null;
 		}
-		if (value.GueltigBis < DateTime.UtcNow)
+		if (value.ValidUntil < DateTime.UtcNow)
 		{
 			return null;
 		}
-		if (!string.Equals(value.Benutzer, benutzer, StringComparison.OrdinalIgnoreCase))
+		if (!string.Equals(value.User, user, StringComparison.OrdinalIgnoreCase))
 		{
 			return null;
 		}
@@ -79,59 +79,59 @@ public class SsoBruecke : IStartupFilter
 	{
 		return delegate(IApplicationBuilder app)
 		{
-			UseExtensions.Use(app, (Func<HttpContext, Func<Task>, Task>)async delegate(HttpContext kontext, Func<Task> weiter)
+			UseExtensions.Use(app, (Func<HttpContext, Func<Task>, Task>)async delegate(HttpContext context, Func<Task> next)
 			{
-				bool behandelt;
+				bool handled;
 				try
 				{
-					behandelt = await BehandeltAsync(kontext).ConfigureAwait(continueOnCapturedContext: false);
+					handled = await TryHandleAsync(context).ConfigureAwait(continueOnCapturedContext: false);
 				}
-				catch (Exception ex) when (!kontext.Response.HasStarted)
+				catch (Exception ex) when (!context.Response.HasStarted)
 				{
 					// Never let single sign-on break normal sign-in.
 					LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Single sign-on skipped", Array.Empty<object>());
-					behandelt = false;
+					handled = false;
 				}
-				if (!behandelt)
+				if (!handled)
 				{
-					await weiter().ConfigureAwait(continueOnCapturedContext: false);
+					await next().ConfigureAwait(continueOnCapturedContext: false);
 				}
 			});
 			next(app);
 		};
 	}
 
-	private async Task<bool> BehandeltAsync(HttpContext kontext)
+	private async Task<bool> TryHandleAsync(HttpContext context)
 	{
 		if ((((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration()).EnableSso)
 		{
-			PathString path = kontext.Request.Path;
-			if (path.StartsWithSegments(("/Users/AuthenticateByName")) && HttpMethods.IsPost(kontext.Request.Method))
+			PathString path = context.Request.Path;
+			if (path.StartsWithSegments(("/Users/AuthenticateByName")) && HttpMethods.IsPost(context.Request.Method))
 			{
-				if (kontext.Request.ContentLength > MaxRumpf)
+				if (context.Request.ContentLength > MaxBody)
 				{
 					return false;
 				}
 				string json;
 				try
 				{
-					HttpRequestRewindExtensions.EnableBuffering(kontext.Request);
-					using StreamReader leser = new StreamReader(kontext.Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1024, leaveOpen: true);
-					char[] puffer = new char[MaxRumpf + 1];
-					int laenge = await leser.ReadBlockAsync(puffer, 0, puffer.Length).ConfigureAwait(continueOnCapturedContext: false);
-					kontext.Request.Body.Position = 0L;
-					if (laenge > MaxRumpf)
+					HttpRequestRewindExtensions.EnableBuffering(context.Request);
+					using StreamReader reader = new StreamReader(context.Request.Body, Encoding.UTF8, detectEncodingFromByteOrderMarks: true, 1024, leaveOpen: true);
+					char[] buffer = new char[MaxBody + 1];
+					int length = await reader.ReadBlockAsync(buffer, 0, buffer.Length).ConfigureAwait(continueOnCapturedContext: false);
+					context.Request.Body.Position = 0L;
+					if (length > MaxBody)
 					{
 						return false;
 					}
-					json = new string(puffer, 0, laenge);
+					json = new string(buffer, 0, length);
 				}
 				catch (Exception)
 				{
 					return false;
 				}
-				string benutzer = null;
-				string schluessel = null;
+				string user = null;
+				string key = null;
 				try
 				{
 					using JsonDocument jsonDocument = JsonDocument.Parse(json);
@@ -140,7 +140,7 @@ public class SsoBruecke : IStartupFilter
 					{
 						if (jsonDocument.RootElement.TryGetProperty(propertyName, out var value) && value.ValueKind == JsonValueKind.String)
 						{
-							benutzer = value.GetString();
+							user = value.GetString();
 							break;
 						}
 					}
@@ -149,7 +149,7 @@ public class SsoBruecke : IStartupFilter
 					{
 						if (jsonDocument.RootElement.TryGetProperty(propertyName2, out var value2) && value2.ValueKind == JsonValueKind.String)
 						{
-							schluessel = value2.GetString();
+							key = value2.GetString();
 							break;
 						}
 					}
@@ -158,22 +158,22 @@ public class SsoBruecke : IStartupFilter
 				{
 					return false;
 				}
-				Ausweis ausweis = Einloesen(schluessel, benutzer);
-				if ((object)ausweis == null)
+				Ticket ticket = Redeem(key, user);
+				if ((object)ticket == null)
 				{
 					return false;
 				}
 				try
 				{
-					string text = await UeberQuickConnectAsync(ausweis, kontext).ConfigureAwait(continueOnCapturedContext: false);
+					string text = await ViaQuickConnectAsync(ticket, context).ConfigureAwait(continueOnCapturedContext: false);
 					if (text == null)
 					{
 						return false;
 					}
-					kontext.Response.StatusCode = 200;
-					kontext.Response.ContentType = "application/json; charset=utf-8";
-					await HttpResponseWritingExtensions.WriteAsync(kontext.Response, text, default(CancellationToken)).ConfigureAwait(continueOnCapturedContext: false);
-					LoggerExtensions.LogInformation((ILogger)(object)_logger, "Passed sign-in for {Benutzer} to Seerr via one-time pass", new object[1] { ausweis.Benutzer });
+					context.Response.StatusCode = 200;
+					context.Response.ContentType = "application/json; charset=utf-8";
+					await HttpResponseWritingExtensions.WriteAsync(context.Response, text, default(CancellationToken)).ConfigureAwait(continueOnCapturedContext: false);
+					LoggerExtensions.LogInformation((ILogger)(object)_logger, "Passed sign-in for {User} to Seerr via one-time pass", new object[1] { ticket.User });
 					return true;
 				}
 				catch (Exception ex3)
@@ -186,9 +186,9 @@ public class SsoBruecke : IStartupFilter
 		return false;
 	}
 
-	private async Task<string?> UeberQuickConnectAsync(Ausweis ausweis, HttpContext kontext)
+	private async Task<string?> ViaQuickConnectAsync(Ticket ticket, HttpContext context)
 	{
-		IQuickConnect qc = ServiceProviderServiceExtensions.GetService<IQuickConnect>(_dienste);
+		IQuickConnect qc = ServiceProviderServiceExtensions.GetService<IQuickConnect>(_services);
 		if (qc == null)
 		{
 			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Quick Connect not available", Array.Empty<object>());
@@ -204,14 +204,14 @@ public class SsoBruecke : IStartupFilter
 			Client = "Seerr",
 			Version = "1.0",
 			Device = "Seerr Bridge",
-			DeviceId = "seerrbridge-" + ausweis.UserId.ToString("N")
+			DeviceId = "seerrbridge-" + ticket.UserId.ToString("N")
 		};
 		QuickConnectResult start = qc.TryConnect(val);
 		if (start == null || string.IsNullOrEmpty(start.Code) || string.IsNullOrEmpty(start.Secret))
 		{
 			return null;
 		}
-		if (!(await qc.AuthorizeRequest(ausweis.UserId, start.Code).ConfigureAwait(continueOnCapturedContext: false)))
+		if (!(await qc.AuthorizeRequest(ticket.UserId, start.Code).ConfigureAwait(continueOnCapturedContext: false)))
 		{
 			return null;
 		}

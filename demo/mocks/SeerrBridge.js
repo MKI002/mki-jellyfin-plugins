@@ -12,19 +12,19 @@
   });
 
   var CATALOGUE = [
-    { title: 'The Last Lighthouse', mediaType: 'movie', year: '2024', rating: 7.8, status: 'vorhanden' },
-    { title: 'The Lighthouse Keepers', mediaType: 'tv', year: '2021', rating: 8.1, status: 'teilweise' },
-    { title: 'Lighthouse at the End of the Map', mediaType: 'movie', year: '2019', rating: 6.9, status: 'neu' },
-    { title: 'Lights over Harbor Bay', mediaType: 'tv', year: '2025', rating: 7.2, status: 'angefragt' },
-    { title: 'Light Years Apart', mediaType: 'movie', year: '2023', rating: 7.4, status: 'in Arbeit' },
-    { title: 'Northbound Express', mediaType: 'movie', year: '2022', rating: 7.0, status: 'vorhanden' },
-    { title: 'North of Nowhere', mediaType: 'tv', year: '2020', rating: 8.4, status: 'neu' },
-    { title: 'Paper Moon Harbor', mediaType: 'movie', year: '2018', rating: 6.6, status: 'neu' },
-    { title: 'A Quiet Orbit', mediaType: 'movie', year: '2026', rating: 7.9, status: 'neu' },
-    { title: 'Orbit Station Seven', mediaType: 'tv', year: '2017', rating: 7.1, status: 'vorhanden' },
-    { title: 'The Orbiting Garden', mediaType: 'movie', year: '2025', rating: 0, status: 'neu' }
+    { title: 'The Last Lighthouse', mediaType: 'movie', year: '2024', rating: 7.8, status: 'available' },
+    { title: 'The Lighthouse Keepers', mediaType: 'tv', year: '2021', rating: 8.1, status: 'partial' },
+    { title: 'Lighthouse at the End of the Map', mediaType: 'movie', year: '2019', rating: 6.9, status: 'new' },
+    { title: 'Lights over Harbor Bay', mediaType: 'tv', year: '2025', rating: 7.2, status: 'requested' },
+    { title: 'Light Years Apart', mediaType: 'movie', year: '2023', rating: 7.4, status: 'processing' },
+    { title: 'Northbound Express', mediaType: 'movie', year: '2022', rating: 7.0, status: 'available' },
+    { title: 'North of Nowhere', mediaType: 'tv', year: '2020', rating: 8.4, status: 'new' },
+    { title: 'Paper Moon Harbor', mediaType: 'movie', year: '2018', rating: 6.6, status: 'new' },
+    { title: 'A Quiet Orbit', mediaType: 'movie', year: '2026', rating: 7.9, status: 'new' },
+    { title: 'Orbit Station Seven', mediaType: 'tv', year: '2017', rating: 7.1, status: 'available' },
+    { title: 'The Orbiting Garden', mediaType: 'movie', year: '2025', rating: 0, status: 'new' }
   ];
-  var REQUESTABLE = { neu: true, teilweise: true };
+  var REQUESTABLE = { new: true, partial: true };
 
   function configured(c) { return !!String(c.ServerUrl || c.PublicUrl || '').trim() && !!String(c.ApiKey || '').trim(); }
 
@@ -41,7 +41,7 @@
       return words.every(function (w) { return t.indexOf(w) >= 0 || t.indexOf(w.replace(/s$/, '')) >= 0; });
     });
     if (!hits.length) hits = CATALOGUE.filter(function (it) { return it.title.toLowerCase().indexOf(q.slice(0, 3)) >= 0; });
-    if (c.HideAvailable) hits = hits.filter(function (it) { return it.status !== 'vorhanden'; });
+    if (c.HideAvailable) hits = hits.filter(function (it) { return it.status !== 'available'; });
     return {
       items: hits.slice(0, Math.min(40, Math.max(1, c.SearchLimit || 8))).map(function (it) {
         return { title: it.title, mediaType: it.mediaType, year: it.year, rating: it.rating, status: it.status, requestable: !!c.AllowRequests && !!REQUESTABLE[it.status] };

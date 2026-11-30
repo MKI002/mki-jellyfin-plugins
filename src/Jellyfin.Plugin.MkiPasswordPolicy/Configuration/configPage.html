@@ -767,7 +767,7 @@
 #MkiPwConfigPage .pw-tl__below--l { left: 0; }
 #MkiPwConfigPage .pw-tl__below--r { right: 0; text-align: right; color: var(--mk-bad); font-weight: 650; }
 #MkiPwConfigPage .pw-tl__below .mk-ic { width: 1em; height: 1em; vertical-align: -.15em; margin-right: 3px; }
-#MkiPwConfigPage .pw-frist { font-size: .9rem; line-height: 1.5; margin-top: 4px; }
+#MkiPwConfigPage .pw-deadline { font-size: .9rem; line-height: 1.5; margin-top: 4px; }
 
 /* bulk */
 #MkiPwConfigPage .pw-bulk { display: flex; gap: 12px 18px; align-items: center; flex-wrap: wrap; padding: 12px 0; border-top: 1px solid var(--mk-line); }
@@ -1033,7 +1033,7 @@
         </div>
       </div>
       <div class="pw-tl" id="pwTl" role="img"></div>
-      <p class="pw-frist" id="pwFrist"></p>
+      <p class="pw-deadline" id="pwDeadline"></p>
       <p class="mk-note mk-note--warn"><span class="material-icons mk-ic" aria-hidden="true">lock</span><span>Accounts without any password never get a notice period: once they have a profile or a request, they are locked right away on every app, TV and Quick Connect, and only a temporary password from you unlocks them. Nobody can claim such an account by just knowing its name.</span></p>
     </div>
   </section>
@@ -2148,8 +2148,8 @@ var Rules = (function () {
     if (nopw) return { kind: 'stays' };
     var dl = inNotice(u, now) ? utc(u.Deadline) : null;
     if (!dl) return { kind: 'already' };
-    var neu = new Date(now.getTime() + (days > 0 ? days * DAY : graceSec * 1000));
-    if (neu < dl) return days > 0 ? { kind: 'earlier', deadline: neu } : { kind: 'ends', grace: graceSec };
+    var newDeadline = new Date(now.getTime() + (days > 0 ? days * DAY : graceSec * 1000));
+    if (newDeadline < dl) return days > 0 ? { kind: 'earlier', deadline: newDeadline } : { kind: 'ends', grace: graceSec };
     return { kind: 'keeps', deadline: dl };
   }
   /* PasswordPolicyController.Release: Release, RestartClock, then EnforceNoPassword: an account without a password that has rules is locked again. */
@@ -2248,7 +2248,7 @@ function customOnScreen() {
   return { MinLength: intOf('MinLength'), MaxRepeat: intOf('MaxRepeat'), RequireUpper: kit.read('RequireUpper'), RequireLower: kit.read('RequireLower'),
     RequireDigit: kit.read('RequireDigit'), RequireSymbol: kit.read('RequireSymbol'), ForbidUsername: kit.read('ForbidUsername'), BlockCommon: kit.read('BlockCommon') };
 }
-function fristSatz(n) {
+function deadlineSentence(n) {
   var c = saved(), g = Rules.grace(c);
   if (n > 0) return 'They keep access for ' + kit.plural(n, 'day') + ' and every app they use shows a message with the link, at most once a day per device. After that, every device is signed out until they set one. Accounts without a password are locked right away.';
   return (c.NotifySessions ? 'Open apps get a message, then every device is signed out' + (g ? ' after ' + g + ' s' : '') : 'Every device is signed out right away (messages to open apps are off)') + '. Nobody affected can sign in until they set a new password.';
@@ -2457,7 +2457,7 @@ function requireOne(u) {
   var me = Rules.norm(u.Id) === myId(), pick = noticePicker(noticeSaved()), box = el('div', 'pw-dlgbody'), sentence = el('p', 'pw-small');
   if (me) box.appendChild(el('p', null, 'This is your own account: you will be signed out too and set your new password at the next sign-in.'));
   box.appendChild(pick.node); box.appendChild(sentence);
-  var upd = function () { sentence.textContent = fristSatz(pick.value()) + ' You can cancel it at any time.'; };
+  var upd = function () { sentence.textContent = deadlineSentence(pick.value()) + ' You can cancel it at any time.'; };
   pick.onChange(upd); upd();
   return kit.confirm({ title: me ? 'Require a new password from yourself?' : 'Require a new password from ' + u.Name + '?', node: box, ok: 'Yes, require it', okIcon: 'password', danger: true, icon: 'password', tone: 'warn' }).then(function (ok) {
     if (!ok) return null;
@@ -2578,7 +2578,7 @@ function bulk(only) {
     }
     function upd() {
       var days = pick.value(), s = sets();
-      sentence.textContent = fristSatz(days);
+      sentence.textContent = deadlineSentence(days);
       group(g1, 'person_add', 'Get a request now (' + s.fresh.length + ')', s.fresh.map(function (u) { return { u: u, text: reasonNew(u), lock: u.PasswordStatus === 'none' }; }));
       var moved = 0;
       group(g2, 'history', 'Already asked (' + s.asked.length + ')', s.asked.map(function (u) {
@@ -2858,7 +2858,7 @@ function renderRequire() {
   var r = el('span', 'pw-tl__below pw-tl__below--r'); r.appendChild(ic('lock')); r.appendChild(document.createTextNode('No sign-in until a new password is set')); box.appendChild(r);
   box.setAttribute('aria-label', n ? 'Users keep access for ' + kit.plural(n, 'day') + ' with reminders, then every device is signed out until they set a new password.' : 'Every device is signed out ' + (g ? 'after ' + g + ' seconds' : 'at once') + ', no sign-in until a new password is set.');
   var stored = +c.NoticeDays || 0;
-  byId('pwFrist').textContent = fristSatz(n) + (stored !== n ? ' (Stored: ' + stored + ' days; the server uses 0 to 30.)' : '');
+  byId('pwDeadline').textContent = deadlineSentence(n) + (stored !== n ? ' (Stored: ' + stored + ' days; the server uses 0 to 30.)' : '');
   /* bulk previews */
   var ub = byId('pwBulkUnsafe'), ua = byId('pwBulkAll');
   if (!data) {

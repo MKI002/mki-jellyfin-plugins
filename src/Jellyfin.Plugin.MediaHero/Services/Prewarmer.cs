@@ -8,15 +8,15 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediaHero.Services;
 
-public class Vorwaermer : IHostedService, IDisposable
+public class Prewarmer : IHostedService, IDisposable
 {
 	private readonly HeroBuilder _builder;
 
-	private readonly ILogger<Vorwaermer> _logger;
+	private readonly ILogger<Prewarmer> _logger;
 
-	private Timer? _uhr;
+	private Timer? _timer;
 
-	public Vorwaermer(HeroBuilder builder, ILogger<Vorwaermer> logger)
+	public Prewarmer(HeroBuilder builder, ILogger<Prewarmer> logger)
 	{
 		_builder = builder;
 		_logger = logger;
@@ -24,21 +24,21 @@ public class Vorwaermer : IHostedService, IDisposable
 
 	public Task StartAsync(CancellationToken cancellationToken)
 	{
-		_uhr = new Timer(delegate
+		_timer = new Timer(delegate
 		{
-			Takt();
+			OnTick();
 		}, null, TimeSpan.FromSeconds(20L), TimeSpan.FromMinutes(1L));
 		return Task.CompletedTask;
 	}
 
-	private void Takt()
+	private void OnTick()
 	{
 		try
 		{
 			PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 			if (pluginConfiguration.Enabled)
 			{
-				_builder.Vorwaermen();
+				_builder.Prewarm();
 			}
 		}
 		catch (Exception ex)
@@ -49,13 +49,13 @@ public class Vorwaermer : IHostedService, IDisposable
 
 	public Task StopAsync(CancellationToken cancellationToken)
 	{
-		_uhr?.Change(-1, 0);
+		_timer?.Change(-1, 0);
 		return Task.CompletedTask;
 	}
 
 	public void Dispose()
 	{
-		_uhr?.Dispose();
+		_timer?.Dispose();
 		GC.SuppressFinalize(this);
 	}
 }

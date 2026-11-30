@@ -25,7 +25,7 @@ public class Enforcer
 
 	// Reminders during notice periods: session id -> (user, device name, sent at, web). "Web" sessions run the
 	// plugin's own script, which shows its popup itself, so they get no server message on top.
-	private readonly ConcurrentDictionary<string, (Guid User, string Device, DateTime Sent, bool Web)> _erinnert = new();
+	private readonly ConcurrentDictionary<string, (Guid User, string Device, DateTime Sent, bool Web)> _reminded = new();
 
 	private readonly PolicyStore _store;
 
@@ -64,34 +64,34 @@ public class Enforcer
 			return 0;
 		}
 		var c = Plugin.Config;
-		bool frist = noticeDays > 0;
-		int gnade = c.NotifySessions ? Math.Clamp(c.GraceSeconds, 0, 300) : 0;
+		bool deadline = noticeDays > 0;
+		int grace = c.NotifySessions ? Math.Clamp(c.GraceSeconds, 0, 300) : 0;
 		foreach (var id in ids)
 		{
-			_store.Require(id, reason, frist ? TimeSpan.FromDays(noticeDays) : TimeSpan.FromSeconds(gnade), frist, changeUrl);
+			_store.Require(id, reason, deadline ? TimeSpan.FromDays(noticeDays) : TimeSpan.FromSeconds(grace), deadline, changeUrl);
 		}
 		_patcher.Sync();
 		_logger.LogInformation("New password required from {Count} user(s), reason {Reason}, notice {Days} day(s)", ids.Count, reason, noticeDays);
 		// Accounts without any password get no notice period and no grace time.
-		var ohne = ids.Select(id => _users.GetUserById(id)).Where(u => u != null && EnforceNoPassword(u)).Select(u => u!.Id).ToList();
-		ids = ids.Except(ohne).ToList();
+		var without = ids.Select(id => _users.GetUserById(id)).Where(u => u != null && EnforceNoPassword(u)).Select(u => u!.Id).ToList();
+		ids = ids.Except(without).ToList();
 
-		if (frist)
+		if (deadline)
 		{
 			// A short head start lets the plugin's own popup in web-based apps report itself first.
 			_ = Task.Delay(TimeSpan.FromSeconds(20)).ContinueWith(_ => Remind(), TaskScheduler.Default);
-			return ids.Count + ohne.Count;
+			return ids.Count + without.Count;
 		}
 		if (c.NotifySessions)
 		{
 			string text = (string.IsNullOrWhiteSpace(c.NotifyText) ? DefaultNotifyText : c.NotifyText).Replace("{url}", changeUrl, StringComparison.OrdinalIgnoreCase);
-			foreach (var sitzung in _sessions.Sessions.Where(s => ids.Contains(s.UserId)).ToList())
+			foreach (var session in _sessions.Sessions.Where(s => ids.Contains(s.UserId)).ToList())
 			{
-				_ = Benachrichtigen(sitzung.Id, text);
+				_ = Notify(session.Id, text);
 			}
 		}
-		_ = Abmelden(ids, gnade);
-		return ids.Count + ohne.Count;
+		_ = SignOut(ids, grace);
+		return ids.Count + without.Count;
 	}
 
 	// An account without any password that has rules or an open request is blocked right away, on every sign-in path,
@@ -134,21 +134,21 @@ public class Enforcer
 		{
 			throw new InvalidOperationException("Guest accounts of MKI Guest Pass have no password");
 		}
-		var regeln = Policy.RulesFor(user);
-		string passwort;
-		int versuch = 0;
+		var rules = Policy.RulesFor(user);
+		string password;
+		int attempt = 0;
 		do
 		{
-			passwort = TemporaryPasswords.Create(regeln?.MinLength ?? 0);
+			password = TemporaryPasswords.Create(rules?.MinLength ?? 0);
 		}
-		while (regeln != null && PasswordRules.Check(passwort, user.Username, regeln).Count > 0 && ++versuch < 50);
-		if (regeln != null && PasswordRules.Check(passwort, user.Username, regeln).Count > 0)
+		while (rules != null && PasswordRules.Check(password, user.Username, rules).Count > 0 && ++attempt < 50);
+		if (rules != null && PasswordRules.Check(password, user.Username, rules).Count > 0)
 		{
 			throw new InvalidOperationException("Could not create a temporary password that meets the user's rules");
 		}
-		await _users.ChangePassword(user.Id, passwort).ConfigureAwait(false);
+		await _users.ChangePassword(user.Id, password).ConfigureAwait(false);
 		RequireOwnPassword(user, "temporary");
-		return passwort;
+		return password;
 	}
 
 	// Applies EnforceNoPassword to everyone. Does nothing while the plugin is switched off.
@@ -167,9 +167,9 @@ public class Enforcer
 	// The plugin's popup was shown in this web-based app: no server message for these sessions.
 	public void MarkWeb(Guid userId, string? deviceId)
 	{
-		foreach (var sitzung in _sessions.Sessions.Where(s => s.UserId == userId && (deviceId == null || s.DeviceId == deviceId)).ToList())
+		foreach (var session in _sessions.Sessions.Where(s => s.UserId == userId && (deviceId == null || s.DeviceId == deviceId)).ToList())
 		{
-			_erinnert[sitzung.Id] = (userId, string.IsNullOrEmpty(sitzung.DeviceName) ? sitzung.Client : sitzung.DeviceName, DateTime.UtcNow, true);
+			_reminded[session.Id] = (userId, string.IsNullOrEmpty(session.DeviceName) ? session.Client : session.DeviceName, DateTime.UtcNow, true);
 		}
 	}
 
@@ -177,33 +177,33 @@ public class Enforcer
 	// once a day per device and only after the app was used since. Runs on a timer, so an app opened days later still gets it.
 	public void Remind()
 	{
-		foreach (var alt in _erinnert.Where(e => !_store.InNotice(e.Value.User)).ToList())
+		foreach (var stale in _reminded.Where(e => !_store.InNotice(e.Value.User)).ToList())
 		{
-			_erinnert.TryRemove(alt.Key, out _);
+			_reminded.TryRemove(stale.Key, out _);
 		}
 		if (!_store.AnyMustChange())
 		{
 			return;
 		}
-		foreach (var sitzung in _sessions.Sessions.ToList())
+		foreach (var session in _sessions.Sessions.ToList())
 		{
-			if (sitzung.UserId == Guid.Empty || sitzung.SessionControllers.Count == 0 || !_store.InNotice(sitzung.UserId))
+			if (session.UserId == Guid.Empty || session.SessionControllers.Count == 0 || !_store.InNotice(session.UserId))
 			{
 				continue;
 			}
-			if (_erinnert.TryGetValue(sitzung.Id, out var zuletzt)
-				&& (zuletzt.Web || DateTime.UtcNow - zuletzt.Sent < TimeSpan.FromHours(20) || sitzung.LastActivityDate <= zuletzt.Sent.AddMinutes(1)))
+			if (_reminded.TryGetValue(session.Id, out var last)
+				&& (last.Web || DateTime.UtcNow - last.Sent < TimeSpan.FromHours(20) || session.LastActivityDate <= last.Sent.AddMinutes(1)))
 			{
 				continue;
 			}
-			var s = _store.Get(sitzung.UserId);
-			string datum = s.EnforceAfterUtc!.Value.ToLocalTime().ToString("dddd, d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
+			var s = _store.Get(session.UserId);
+			string date = s.EnforceAfterUtc!.Value.ToLocalTime().ToString("dddd, d MMMM yyyy, HH:mm", CultureInfo.InvariantCulture);
 			var c = Plugin.Config;
 			string text = (string.IsNullOrWhiteSpace(c.NotifyText) ? DefaultNoticeText : c.NotifyText)
 				.Replace("{url}", s.ChangeUrl ?? "/MkiPasswordPolicy/Change", StringComparison.OrdinalIgnoreCase)
-				.Replace("{date}", datum, StringComparison.OrdinalIgnoreCase);
-			_erinnert[sitzung.Id] = (sitzung.UserId, string.IsNullOrEmpty(sitzung.DeviceName) ? sitzung.Client : sitzung.DeviceName, DateTime.UtcNow, false);
-			_ = Benachrichtigen(sitzung.Id, text);
+				.Replace("{date}", date, StringComparison.OrdinalIgnoreCase);
+			_reminded[session.Id] = (session.UserId, string.IsNullOrEmpty(session.DeviceName) ? session.Client : session.DeviceName, DateTime.UtcNow, false);
+			_ = Notify(session.Id, text);
 		}
 	}
 
@@ -214,7 +214,7 @@ public class Enforcer
 	{
 		foreach (var id in _store.OpenUsers())
 		{
-			if (_users.GetUserById(id) is { } gast && Policy.IsGuest(gast))
+			if (_users.GetUserById(id) is { } guestUser && Policy.IsGuest(guestUser))
 			{
 				ForgetGuest(id);
 				continue;
@@ -247,11 +247,11 @@ public class Enforcer
 			await SignOutEverywhere(userId).ConfigureAwait(false);
 			return;
 		}
-		foreach (var geraet in _devices.GetDevices(new DeviceQuery { UserId = userId, DeviceId = deviceId }).Items.ToList())
+		foreach (var device in _devices.GetDevices(new DeviceQuery { UserId = userId, DeviceId = deviceId }).Items.ToList())
 		{
 			try
 			{
-				await _sessions.Logout(geraet).ConfigureAwait(false);
+				await _sessions.Logout(device).ConfigureAwait(false);
 			}
 			catch (Exception ex)
 			{
@@ -274,7 +274,7 @@ public class Enforcer
 
 	public IReadOnlyList<string> RemindedDevices(Guid userId)
 	{
-		return _erinnert.Values.Where(e => e.User == userId).Select(e => e.Device).Distinct().OrderBy(d => d).ToList();
+		return _reminded.Values.Where(e => e.User == userId).Select(e => e.Device).Distinct().OrderBy(d => d).ToList();
 	}
 
 	public async Task SignOutEverywhere(Guid userId)
@@ -289,12 +289,12 @@ public class Enforcer
 		}
 	}
 
-	private async Task Benachrichtigen(string sitzung, string text)
+	private async Task Notify(string session, string text)
 	{
 		try
 		{
 			// No timeout: Jellyfin's apps then show a dialog that has to be closed instead of a toast that fades away.
-			await _sessions.SendMessageCommand(null!, sitzung, new MessageCommand
+			await _sessions.SendMessageCommand(null!, session, new MessageCommand
 			{
 				Header = "New password required",
 				Text = text
@@ -302,15 +302,15 @@ public class Enforcer
 		}
 		catch (Exception ex)
 		{
-			_logger.LogDebug(ex, "Could not deliver message to session {Session}", sitzung);
+			_logger.LogDebug(ex, "Could not deliver message to session {Session}", session);
 		}
 	}
 
-	private async Task Abmelden(List<Guid> ids, int gnade)
+	private async Task SignOut(List<Guid> ids, int grace)
 	{
-		if (gnade > 0)
+		if (grace > 0)
 		{
-			await Task.Delay(TimeSpan.FromSeconds(gnade)).ConfigureAwait(false);
+			await Task.Delay(TimeSpan.FromSeconds(grace)).ConfigureAwait(false);
 		}
 		foreach (var id in ids)
 		{

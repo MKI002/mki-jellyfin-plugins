@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "Authentication",
   "targetAbi": "12.0.0.0",
-  "version": "1.1.1.0",
-  "changelog": "Leaves guest accounts of MKI Guest Pass alone: they have no password by design, so they are never locked for having none, never asked for a new password, cannot get a temporary password and are left out of the user list and of requests for everyone. Nothing else changes."
+  "version": "1.1.2.0",
+  "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept."
 }

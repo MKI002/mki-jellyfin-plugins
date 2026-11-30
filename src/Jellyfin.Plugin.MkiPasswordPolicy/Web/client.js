@@ -591,9 +591,9 @@
                 tr.appendChild(el('td', null, v));
                 table.appendChild(tr);
             }
-            var profil = u.IsExempt ? T.shortExempt
+            var profile = u.IsExempt ? T.shortExempt
                 : (T.profiles[u.EffectiveProfile] || u.EffectiveProfile) + (u.Profile === 'default' ? T.shortSameAsAll : '');
-            row(T.shortProfile, profil);
+            row(T.shortProfile, profile);
             row(T.shortStatus, T.statuses[u.PasswordStatus] || u.PasswordStatus);
             row(T.shortRequest, !u.MustChange ? T.shortNone
                 : u.PasswordStatus === 'none' ? T.shortLocked

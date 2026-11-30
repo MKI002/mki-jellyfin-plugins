@@ -14,6 +14,6 @@ public class ServiceRegistrator : IPluginServiceRegistrator
 			return;
 		}
 
-		ServiceCollectionHostedServiceExtensions.AddHostedService<RuheWache>(serviceCollection);
+		ServiceCollectionHostedServiceExtensions.AddHostedService<QuietWatcher>(serviceCollection);
 	}
 }

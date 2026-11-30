@@ -2,7 +2,7 @@ using System;
 
 namespace Jellyfin.Plugin.SeerrBridge.Services;
 
-public sealed class MkiPaket
+public sealed class MkiPackage
 {
 	public string Guid { get; init; } = string.Empty;
 
@@ -22,13 +22,13 @@ public sealed class MkiPaket
 
 	public string Changelog { get; init; } = string.Empty;
 
-	public string Ordner { get; init; } = string.Empty;
+	public string Folder { get; init; } = string.Empty;
 
-	public string? Bild { get; init; }
+	public string? Image { get; init; }
 
 	public byte[] Zip { get; init; } = Array.Empty<byte>();
 
-	public string Pruefsumme { get; init; } = string.Empty;
+	public string Checksum { get; init; } = string.Empty;
 
-	public DateTime Stand { get; init; }
+	public DateTime UpdatedUtc { get; init; }
 }

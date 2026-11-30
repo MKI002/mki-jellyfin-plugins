@@ -20,26 +20,26 @@
   overflow: hidden;
   isolation: isolate;
   /* NO background of its own: it would sit under the fading image and
-     show up as a hard edge. The placeholder colour lives on .mh-bild
+     show up as a hard edge. The placeholder colour lives on .mh-image
      instead and is covered by the same mask. */
   background: transparent;
 }
 
-.mh-buehne {
+.mh-scene {
   position: absolute;
   inset: 0;
 }
 
 /* Without a fade the mask should not apply at all - otherwise some browsers
    show a barely visible seam along the bottom edge. */
-.mh-wrap[data-fade="0"] .mh-bild,
+.mh-wrap[data-fade="0"] .mh-image,
 .mh-wrap[data-fade="0"] .mh-scrim {
   -webkit-mask-image: none;
   mask-image: none;
 }
 
 /* --- Slides ------------------------------------------------------------- */
-.mh-folie {
+.mh-slide {
   position: absolute;
   inset: 0;
   opacity: 0;
@@ -47,22 +47,22 @@
   will-change: opacity, transform;
 }
 
-.mh-folie.mh-aktiv {
+.mh-slide.mh-active {
   opacity: 1;
   pointer-events: auto;
   z-index: 1;
 }
 
-.mh-uebergang-fade { transition: opacity .55s ease; }
+.mh-transition-fade { transition: opacity .55s ease; }
 
-.mh-uebergang-slide {
+.mh-transition-slide {
   transition: opacity .45s ease, transform .55s cubic-bezier(.22, .61, .36, 1);
   transform: translate3d(3%, 0, 0);
 }
-.mh-uebergang-slide.mh-aktiv { transform: translate3d(0, 0, 0); }
+.mh-transition-slide.mh-active { transform: translate3d(0, 0, 0); }
 
-.mh-uebergang-kenburns { transition: opacity .7s ease; }
-.mh-uebergang-kenburns.mh-aktiv .mh-bild {
+.mh-transition-kenburns { transition: opacity .7s ease; }
+.mh-transition-kenburns.mh-active .mh-image {
   animation: mh-kb 18s ease-out forwards;
 }
 @keyframes mh-kb {
@@ -70,20 +70,20 @@
   to { transform: scale(1.11); }
 }
 
-.mh-uebergang-none { transition: none; }
+.mh-transition-none { transition: none; }
 
 /* Fade out towards the bottom edge.
    The mask sits on the image and the scrim, not on the whole slide - otherwise
    the title and buttons would turn transparent too. With --mh-fade: 0% the
    hard edge stays. */
-.mh-bild, .mh-scrim {
+.mh-image, .mh-scrim {
   -webkit-mask-image: linear-gradient(to bottom,
     #000 calc(100% - var(--mh-fade, 18%)), transparent 100%);
   mask-image: linear-gradient(to bottom,
     #000 calc(100% - var(--mh-fade, 18%)), transparent 100%);
 }
 
-.mh-bild {
+.mh-image {
   position: absolute;
   inset: 0;
   background-color: #0d0f12;
@@ -128,9 +128,9 @@
   filter: drop-shadow(0 3px 12px rgba(0, 0, 0, .7));
 }
 
-.mh-titel {
+.mh-title {
   margin: 0;
-  font-size: calc(clamp(1.6rem, 3.4vw, 3.1rem) * var(--mh-titel-s, 1));
+  font-size: calc(clamp(1.6rem, 3.4vw, 3.1rem) * var(--mh-title-s, 1));
   font-weight: 700;
   line-height: 1.05;
   letter-spacing: -.01em;
@@ -153,36 +153,36 @@
   white-space: nowrap;
 }
 
-.mh-stern { color: #ffd479; }
+.mh-star { color: #ffd479; }
 
-.mh-fsk {
+.mh-rating {
   border: 1px solid rgba(255, 255, 255, .45);
   background: transparent;
 }
 
-.mh-inhalt {
+.mh-content {
   margin: 0;
   max-width: 46ch;
   font-size: calc(.95rem * var(--mh-text-s, 1));
   line-height: 1.5;
   opacity: .9;
   display: -webkit-box;
-  -webkit-line-clamp: var(--mh-zeilen, 3);
-  line-clamp: var(--mh-zeilen, 3);
+  -webkit-line-clamp: var(--mh-lines, 3);
+  line-clamp: var(--mh-lines, 3);
   -webkit-box-orient: vertical;
   overflow: hidden;
 }
 
-.mh-knoepfe {
+.mh-buttons {
   display: flex;
   gap: .55em;
   flex-wrap: wrap;
   margin-top: .2em;
 }
 
-.mh-knopf {
+.mh-button {
   font: inherit;
-  font-size: calc(.9rem * var(--mh-knopf-s, 1));
+  font-size: calc(.9rem * var(--mh-button-s, 1));
   font-weight: 600;
   padding: .62em 1.25em;
   border-radius: 8px;
@@ -193,21 +193,21 @@
   transition: transform .14s ease, background .14s ease;
 }
 
-.mh-knopf:hover { background: rgba(255, 255, 255, .24); transform: translateY(-1px); }
-.mh-knopf:active { transform: translateY(0); }
-.mh-knopf:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+.mh-button:hover { background: rgba(255, 255, 255, .24); transform: translateY(-1px); }
+.mh-button:active { transform: translateY(0); }
+.mh-button:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
 
-.mh-primaer {
+.mh-primary {
   background: #fff;
   color: #111;
   border-color: #fff;
 }
-.mh-primaer:hover { background: #f0f0f0; }
+.mh-primary:hover { background: #f0f0f0; }
 
-.mh-rund { border-radius: 999px; padding: .62em .85em; }
+.mh-round { border-radius: 999px; padding: .62em .85em; }
 
 /* --- Position indicator ------------------------------------------------ */
-.mh-anzeige {
+.mh-indicator {
   position: absolute;
   right: 3.5%;
   bottom: 7%;
@@ -217,7 +217,7 @@
   align-items: center;
 }
 
-.mh-punkt {
+.mh-dot {
   border: 0;
   padding: 0;
   cursor: pointer;
@@ -229,43 +229,43 @@
    The active dot is a full bar, its neighbours fade out towards the edges.
    Dots at distance 3 or more get zero width and spacing and drop out of the
    flow - so the window moves along by itself. */
-.mh-anzeige-dots { overflow: hidden; max-width: 45%; justify-content: flex-end; }
+.mh-indicator-dots { overflow: hidden; max-width: 45%; justify-content: flex-end; }
 
-.mh-anzeige-dots .mh-punkt {
+.mh-indicator-dots .mh-dot {
   width: 8px; height: 8px; border-radius: 999px;
   flex: 0 0 auto;
   transition: width .3s cubic-bezier(.4, 0, .2, 1),
               opacity .3s ease, transform .3s ease, margin .3s ease;
 }
 
-.mh-anzeige-dots .mh-punkt[data-fern="0"] { width: 26px; background: #fff; opacity: 1; }
-.mh-anzeige-dots .mh-punkt[data-fern="1"] { opacity: .70; transform: scale(1); }
-.mh-anzeige-dots .mh-punkt[data-fern="2"] { opacity: .38; transform: scale(.78); }
-.mh-anzeige-dots .mh-punkt[data-fern="3"] { opacity: .16; transform: scale(.55); }
-.mh-anzeige-dots .mh-punkt[data-fern="4"] {
+.mh-indicator-dots .mh-dot[data-fern="0"] { width: 26px; background: #fff; opacity: 1; }
+.mh-indicator-dots .mh-dot[data-fern="1"] { opacity: .70; transform: scale(1); }
+.mh-indicator-dots .mh-dot[data-fern="2"] { opacity: .38; transform: scale(.78); }
+.mh-indicator-dots .mh-dot[data-fern="3"] { opacity: .16; transform: scale(.55); }
+.mh-indicator-dots .mh-dot[data-fern="4"] {
   opacity: 0; width: 0; margin-left: -.45em; transform: scale(.3); pointer-events: none;
 }
 
-.mh-anzeige-numbers .mh-punkt {
+.mh-indicator-numbers .mh-dot {
   width: 26px; height: 26px; border-radius: 6px;
   color: #fff; font-size: .74rem; font-weight: 600;
   background: rgba(255, 255, 255, .18);
 }
-.mh-anzeige-numbers .mh-punkt.mh-aktiv { background: #fff; color: #111; }
+.mh-indicator-numbers .mh-dot.mh-active { background: #fff; color: #111; }
 
-.mh-anzeige-thumbnails .mh-punkt {
+.mh-indicator-thumbnails .mh-dot {
   width: 62px; height: 35px; border-radius: 5px;
   background-size: cover; background-position: center;
   opacity: .5; background-color: #222;
 }
-.mh-anzeige-thumbnails .mh-punkt.mh-aktiv { opacity: 1; transform: scale(1.07); }
+.mh-indicator-thumbnails .mh-dot.mh-active { opacity: 1; transform: scale(1.07); }
 
-.mh-anzeige-progressbar {
+.mh-indicator-progressbar {
   left: 4%; right: 4%; bottom: 0;
   gap: 3px;
 }
-.mh-anzeige-progressbar .mh-punkt { flex: 1; height: 3px; border-radius: 2px; }
-.mh-anzeige-progressbar .mh-punkt.mh-aktiv { background: #fff; }
+.mh-indicator-progressbar .mh-dot { flex: 1; height: 3px; border-radius: 2px; }
+.mh-indicator-progressbar .mh-dot.mh-active { background: #fff; }
 
 /* --- Layouts ------------------------------------------------------------ */
 .mh-layout-contained { margin: 0 2%; }
@@ -274,7 +274,7 @@
   height: min(var(--mh-h, 40vh), 340px);
 }
 .mh-layout-compact .mh-text { right: 30%; bottom: 10%; gap: .45em; }
-.mh-layout-compact .mh-inhalt { display: none; }
+.mh-layout-compact .mh-content { display: none; }
 
 .mh-layout-centered .mh-text {
   left: 8%; right: 8%; bottom: 12%;
@@ -290,7 +290,7 @@
 }
 
 .mh-layout-posterleft .mh-text { left: 26%; right: 8%; }
-.mh-layout-posterleft .mh-folie.mh-aktiv::after {
+.mh-layout-posterleft .mh-slide.mh-active::after {
   content: '';
   position: absolute;
   left: 4%;
@@ -304,7 +304,7 @@
   box-shadow: 0 12px 40px rgba(0, 0, 0, .6);
 }
 
-.mh-leer {
+.mh-empty {
   padding: 2.5em 1em;
   text-align: center;
   opacity: .6;
@@ -315,13 +315,13 @@
 @media (max-width: 800px) {
   .mh-wrap { height: min(var(--mh-h, 56vh), 46vh); min-height: 210px; }
   .mh-text { right: 6%; bottom: 12%; }
-  .mh-inhalt { display: none; }
-  .mh-anzeige-thumbnails .mh-punkt { width: 44px; height: 25px; }
+  .mh-content { display: none; }
+  .mh-indicator-thumbnails .mh-dot { width: 44px; height: 25px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .mh-folie, .mh-knopf, .mh-punkt { transition: none !important; }
-  .mh-uebergang-kenburns.mh-aktiv .mh-bild { animation: none; }
+  .mh-slide, .mh-button, .mh-dot { transition: none !important; }
+  .mh-transition-kenburns.mh-active .mh-image { animation: none; }
 }
 
 /* --- Blending into the header bar ---------------------------------------
@@ -329,16 +329,16 @@
  * so the visible area stays the same. Plus a gradient at the top so the
  * navigation stays readable on bright images.
  */
-.mh-host.mh-verschmolzen {
-  margin-top: calc(-1 * var(--mh-kopf, 0px));
+.mh-host.mh-merged {
+  margin-top: calc(-1 * var(--mh-header, 0px));
 }
 
-.mh-host.mh-verschmolzen .mh-wrap {
-  height: calc(var(--mh-h, 56vh) + var(--mh-kopf, 0px));
+.mh-host.mh-merged .mh-wrap {
+  height: calc(var(--mh-h, 56vh) + var(--mh-header, 0px));
   border-radius: 0;
 }
 
-.mh-host.mh-verschmolzen .mh-scrim::after {
+.mh-host.mh-merged .mh-scrim::after {
   /* separate gradient at the top - the bottom mask must not cut it off */
   content: '';
   position: absolute;
@@ -346,7 +346,7 @@
   /* Much taller than the header bar and with a soft tail: with a short
      gradient you can see the edge where it ends. The middle colour stops
      take the hard middle out of the transition. */
-  height: calc(var(--mh-kopf, 0px) * 2.6 + 90px);
+  height: calc(var(--mh-header, 0px) * 2.6 + 90px);
   background: linear-gradient(180deg,
     rgba(0, 0, 0, .62) 0%,
     rgba(0, 0, 0, .46) 26%,
@@ -358,8 +358,8 @@
 
 /* Header bar transparent while the page is not scrolled */
 /* Applied to the detected element, not to a guessed class name */
-body.mh-kopf-frei .mh-kopf-el,
-body.mh-kopf-frei .skinHeader {
+body.mh-header-clear .mh-header-el,
+body.mh-header-clear .skinHeader {
   background: transparent !important;
   background-color: transparent !important;
   box-shadow: none !important;

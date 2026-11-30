@@ -23,7 +23,7 @@ public class LegacyAuthHeader : IStartupFilter
 
 	private readonly IServerConfigurationManager _server;
 
-	private bool _gemeldet;
+	private bool _reported;
 
 	public LegacyAuthHeader(ILogger<LegacyAuthHeader> logger, IServerConfigurationManager server)
 	{
@@ -35,23 +35,23 @@ public class LegacyAuthHeader : IStartupFilter
 	{
 		return delegate(IApplicationBuilder app)
 		{
-			UseExtensions.Use(app, (Func<HttpContext, Func<Task>, Task>)async delegate(HttpContext kontext, Func<Task> weiter)
+			UseExtensions.Use(app, (Func<HttpContext, Func<Task>, Task>)async delegate(HttpContext context, Func<Task> next)
 			{
 				try
 				{
-					Uebersetzen(kontext);
+					Translate(context);
 				}
 				catch (Exception ex)
 				{
 					LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Header bridge skipped", Array.Empty<object>());
 				}
-				await weiter().ConfigureAwait(continueOnCapturedContext: false);
+				await next().ConfigureAwait(continueOnCapturedContext: false);
 			});
 			next(app);
 		};
 	}
 
-	private void Uebersetzen(HttpContext kontext)
+	private void Translate(HttpContext context)
 	{
 		//IL_0103: Unknown result type (might be due to invalid IL or missing references)
 		//IL_0135: Unknown result type (might be due to invalid IL or missing references)
@@ -65,7 +65,7 @@ public class LegacyAuthHeader : IStartupFilter
 		{
 			return;
 		}
-		IHeaderDictionary headers = kontext.Request.Headers;
+		IHeaderDictionary headers = context.Request.Headers;
 		if (((IDictionary<string, StringValues>)headers).TryGetValue("Authorization", out StringValues value) && !string.IsNullOrWhiteSpace(value.ToString()))
 		{
 			return;
@@ -93,10 +93,10 @@ public class LegacyAuthHeader : IStartupFilter
 		if (text != null)
 		{
 			headers["Authorization"] = (text);
-			if (!_gemeldet)
+			if (!_reported)
 			{
-				_gemeldet = true;
-				LoggerExtensions.LogInformation((ILogger)(object)_logger, "Translated legacy auth header (first seen from {Pfad}) - older apps like Seerr can sign in again", new object[1] { ((object)kontext.Request.Path/*cast due to .constrained prefix*/).ToString() });
+				_reported = true;
+				LoggerExtensions.LogInformation((ILogger)(object)_logger, "Translated legacy auth header (first seen from {Path}) - older apps like Seerr can sign in again", new object[1] { ((object)context.Request.Path/*cast due to .constrained prefix*/).ToString() });
 			}
 		}
 	}

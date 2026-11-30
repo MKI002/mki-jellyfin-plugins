@@ -1,7 +1,7 @@
 /* Seerr Bridge - styles.
    Deliberately minimal: the UI belongs to Jellyfin, this only adds to it. */
 
-.sb-ansicht {
+.sb-view {
   position: fixed;
   left: 0;
   right: 0;
@@ -12,7 +12,7 @@
   background: #111827;
 }
 
-.sb-rahmen {
+.sb-frame {
   width: 100%;
   height: 100%;
   border: 0;
@@ -21,34 +21,34 @@
 
 /* While the embedded view is open, nothing should show through underneath
    and the page itself should not scroll along. */
-body.sb-aktiv .mainAnimatedPages,
-body.sb-aktiv .skinBody > .mainAnimatedPages {
+body.sb-active .mainAnimatedPages,
+body.sb-active .skinBody > .mainAnimatedPages {
   visibility: hidden;
 }
 
-body.sb-aktiv {
+body.sb-active {
   overflow: hidden;
 }
 
 /* ------------------------------------------------------- Search suggestions */
 
-.sb-abschnitt {
+.sb-section {
   margin: 2.2em 0 1.2em;
 }
 
 /* Size and weight come from Jellyfin's .sectionTitle - only the bottom
    spacing here, so the tiles do not stick to the heading. */
-.sb-ueberschrift {
+.sb-heading {
   margin-bottom: .5em;
 }
 
-.sb-reihe {
+.sb-row {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
   gap: 1em;
 }
 
-.sb-kachel {
+.sb-tile {
   display: flex;
   flex-direction: column;
   gap: .45em;
@@ -59,18 +59,18 @@ body.sb-aktiv {
   cursor: pointer;
 }
 
-.sb-kachel:hover .sb-bild {
+.sb-tile:hover .sb-image {
   transform: translateY(-2px);
   box-shadow: 0 6px 18px rgba(0, 0, 0, .5);
 }
 
-.sb-kachel:focus-visible {
+.sb-tile:focus-visible {
   outline: 2px solid #00a4dc;
   outline-offset: 3px;
   border-radius: 8px;
 }
 
-.sb-bild {
+.sb-image {
   aspect-ratio: 2 / 3;
   border-radius: 8px;
   background: #1b1f27 center/cover no-repeat;
@@ -78,7 +78,7 @@ body.sb-aktiv {
   transition: transform .15s ease, box-shadow .15s ease;
 }
 
-.sb-titel {
+.sb-title {
   font-size: .86em;
   line-height: 1.25;
   /* Two lines and no more - otherwise long titles make the tiles
@@ -89,11 +89,11 @@ body.sb-aktiv {
   overflow: hidden;
 }
 
-.sb-unten {
+.sb-bottom {
   margin-top: auto;
 }
 
-.sb-knopf {
+.sb-button {
   width: 100%;
   padding: .45em .6em;
   font: inherit;
@@ -105,31 +105,31 @@ body.sb-aktiv {
   cursor: pointer;
 }
 
-.sb-knopf:hover:not(:disabled) {
+.sb-button:hover:not(:disabled) {
   filter: brightness(1.12);
 }
 
-.sb-knopf:disabled {
+.sb-button:disabled {
   cursor: default;
   opacity: .85;
 }
 
-.sb-knopf.sb-ok {
+.sb-button.sb-ok {
   background: #2e7d32;
 }
 
-.sb-knopf.sb-fehler {
+.sb-button.sb-error {
   background: #8c2f2f;
 }
 
-.sb-hinweis {
+.sb-hint {
   display: block;
   font-size: .78em;
   opacity: .6;
   padding: .4em 0;
 }
 
-.sb-notfall {
+.sb-fallback {
   position: absolute;
   inset: 0;
   display: flex;
@@ -143,11 +143,11 @@ body.sb-aktiv {
   background: #111827;
 }
 
-.sb-notfall .sb-adresse {
+.sb-fallback .sb-address {
   font-family: monospace;
   opacity: .75;
 }
 
-.sb-notfall a {
+.sb-fallback a {
   color: #4aa8ff;
 }

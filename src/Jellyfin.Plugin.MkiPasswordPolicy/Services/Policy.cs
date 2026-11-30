@@ -27,18 +27,18 @@ public static class Policy
 		{
 			return false;
 		}
-		var teile = s.Split('|');
-		return teile.Length == 2
-			&& string.Equals(teile[0], user.Username, StringComparison.OrdinalIgnoreCase)
-			&& long.TryParse(teile[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
+		var parts = s.Split('|');
+		return parts.Length == 2
+			&& string.Equals(parts[0], user.Username, StringComparison.OrdinalIgnoreCase)
+			&& long.TryParse(parts[1], NumberStyles.None, CultureInfo.InvariantCulture, out var ticks)
 			&& DateTime.UtcNow - new DateTime(ticks, DateTimeKind.Utc) < TimeSpan.FromSeconds(30);
 	}
 
 	public static string AssignedProfile(Guid userId, PluginConfiguration c)
 	{
 		string id = userId.ToString("N");
-		var eintrag = c.UserProfiles.FirstOrDefault(e => Guid.TryParse(e.UserId, out var g) && g.ToString("N") == id);
-		return eintrag?.Profile ?? "default";
+		var entry = c.UserProfiles.FirstOrDefault(e => Guid.TryParse(e.UserId, out var g) && g.ToString("N") == id);
+		return entry?.Profile ?? "default";
 	}
 
 	public static string EffectiveProfile(Guid userId, PluginConfiguration c)

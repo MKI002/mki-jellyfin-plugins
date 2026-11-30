@@ -11,7 +11,7 @@ namespace Jellyfin.Plugin.MediaHero.Services;
 
 public class WebPatcher : IHostedService
 {
-	private const string Marke = "mediahero-injected";
+	private const string Marker = "mediahero-injected";
 
 	private readonly IApplicationPaths _paths;
 
@@ -27,7 +27,7 @@ public class WebPatcher : IHostedService
 	{
 		try
 		{
-			Eintragen();
+			Inject();
 		}
 		catch (Exception ex)
 		{
@@ -41,9 +41,9 @@ public class WebPatcher : IHostedService
 		return Task.CompletedTask;
 	}
 
-	private void Eintragen()
+	private void Inject()
 	{
-		string text = WebWurzel();
+		string text = WebRoot();
 		if (text == null)
 		{
 			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Web directory not found - banner will stay invisible", Array.Empty<object>());
@@ -68,12 +68,12 @@ public class WebPatcher : IHostedService
 		text3 = text3.Insert(num, value);
 		if (!(text3 == text4))
 		{
-			DateiSchreiben(text2, text3);
+			WriteFile(text2, text3);
 			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Media Hero injected into the web client ({Path})", new object[1] { text2 });
 		}
 	}
 
-	private string? WebWurzel()
+	private string? WebRoot()
 	{
 		string[] array = new string[4]
 		{
@@ -106,13 +106,13 @@ public class WebPatcher : IHostedService
 
 	// Through a temporary file, so a crash mid-write cannot leave a cut-off index.html behind. Where the folder
 	// allows no new files, the file is written in place as before.
-	private static void DateiSchreiben(string datei, string inhalt)
+	private static void WriteFile(string file, string content)
 	{
-		string tmp = datei + ".mki-mediahero.tmp";
+		string tmp = file + ".mki-mediahero.tmp";
 		try
 		{
-			File.WriteAllText(tmp, inhalt);
-			File.Move(tmp, datei, overwrite: true);
+			File.WriteAllText(tmp, content);
+			File.Move(tmp, file, overwrite: true);
 			return;
 		}
 		catch (UnauthorizedAccessException)
@@ -128,6 +128,6 @@ public class WebPatcher : IHostedService
 		catch (Exception)
 		{
 		}
-		File.WriteAllText(datei, inhalt);
+		File.WriteAllText(file, content);
 	}
 }

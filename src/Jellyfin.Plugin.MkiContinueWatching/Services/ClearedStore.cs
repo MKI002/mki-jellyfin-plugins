@@ -103,11 +103,11 @@ public class ClearedStore
 		}
 	}
 
-	public int ManualSince(DateTime seit)
+	public int ManualSince(DateTime since)
 	{
 		lock (_lock)
 		{
-			return _data.Entries.Count(e => e.Manual && e.ClearedAt >= seit);
+			return _data.Entries.Count(e => e.Manual && e.ClearedAt >= since);
 		}
 	}
 

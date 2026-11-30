@@ -16,18 +16,18 @@
 
   var ROUTE = '#/seerr';
   var cfg = null;
-  var beobachter = null;
-  var suchTakt = null;
-  var ssoVersucht = false;
+  var observer = null;
+  var searchTimer = null;
+  var ssoTried = false;
 
   /* UI strings. English only, regardless of the client's language. */
-  var TEXT = { titel: "Requests", vorschlaege: "Available via Seerr", anfragen: "Request", laeuft: "requesting …", fertig: "Requested", vorhanden: "in your library", angefragt: "already requested", arbeit: "being fetched", teilweise: "partially available", fehler: "Did not work", oeffnen: "Open in Seerr", rahmenLeer: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:" };
+  var TEXT = { title: "Requests", suggestions: "Available via Seerr", requests: "Request", running: "requesting …", done: "Requested", available: "in your library", requested: "already requested", processing: "being fetched", partial: "partially available", error: "Did not work", open: "Open in Seerr", frameEmpty: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:" };
 
-  function t(schluessel) {
-    return TEXT[schluessel] || schluessel;
+  function t(key) {
+    return TEXT[key] || key;
   }
 
-  function basis() {
+  function baseUrl() {
     try {
       if (window.ApiClient && window.ApiClient.serverAddress) {
         return window.ApiClient.serverAddress();
@@ -36,7 +36,7 @@
     return '';
   }
 
-  function kopfZeilen() {
+  function headerLines() {
     var h = { Accept: 'application/json' };
     try {
       if (window.ApiClient && window.ApiClient.accessToken) {
@@ -47,10 +47,10 @@
     return h;
   }
 
-  function holen(pfad, optionen) {
-    optionen = optionen || {};
-    optionen.headers = Object.assign(kopfZeilen(), optionen.headers || {});
-    return fetch(basis() + pfad, optionen).then(function (r) {
+  function fetch(path, options) {
+    options = options || {};
+    options.headers = Object.assign(headerLines(), options.headers || {});
+    return fetch(baseUrl() + path, options).then(function (r) {
       if (!r.ok) { throw new Error('HTTP ' + r.status); }
       return r.json();
     });
@@ -60,7 +60,7 @@
 
   /* An existing library button in the header - both the template and the
      insertion point. */
-  function vorbildKopf() {
+  function templateHeader() {
     return document.querySelector(
       'a.MuiButton-root[href^="#/movies"], a.MuiButton-root[href^="#/tv?"],'
       + ' a.MuiButton-root[href^="#/livetv"], a.MuiButton-root[href^="#/home?"]');
@@ -79,162 +79,162 @@
      A text entered in the settings wins - whoever deliberately sets something
      else wants to see it. If the field is empty (default), the English
      default label is used. */
-  function beschriftung() {
-    return (cfg && cfg.label) ? cfg.label : t('titel');
+  function label() {
+    return (cfg && cfg.label) ? cfg.label : t('title');
   }
 
-  function kopfKnopfSetzen() {
+  function setHeaderButton() {
     if (!cfg || !cfg.enabled || !cfg.showInHeader) { return; }
 
-    var schon = document.querySelector('a[data-seerr-kopf]');
-    if (schon) {
+    var existing = document.querySelector('a[data-seerr-header]');
+    if (existing) {
       // The label can change while running (e.g. settings changed without a
       // reload). Then the button has to follow.
-      var soll = beschriftung();
-      if (schon.textContent.trim() !== soll) {
-        Array.prototype.slice.call(schon.childNodes).forEach(function (n) {
-          if (n.nodeType === 3) { schon.removeChild(n); }
+      var expected = label();
+      if (existing.textContent.trim() !== expected) {
+        Array.prototype.slice.call(existing.childNodes).forEach(function (n) {
+          if (n.nodeType === 3) { existing.removeChild(n); }
         });
-        schon.appendChild(document.createTextNode(soll));
+        existing.appendChild(document.createTextNode(expected));
       }
       return;
     }
 
-    var vorbild = vorbildKopf();
-    if (!vorbild || !vorbild.parentElement) { return; }
+    var template = templateHeader();
+    if (!template || !template.parentElement) { return; }
 
-    var knopf = vorbild.cloneNode(true);
-    knopf.setAttribute('href', ROUTE);
-    knopf.setAttribute('data-seerr-kopf', '1');
-    knopf.removeAttribute('aria-current');
+    var button = template.cloneNode(true);
+    button.setAttribute('href', ROUTE);
+    button.setAttribute('data-seerr-header', '1');
+    button.removeAttribute('aria-current');
 
-    var pfad = knopf.querySelector('svg path');
-    if (pfad) { pfad.setAttribute('d', SYMBOL); }
-    var svg = knopf.querySelector('svg');
+    var path = button.querySelector('svg path');
+    if (path) { path.setAttribute('d', SYMBOL); }
+    var svg = button.querySelector('svg');
     if (svg) { svg.setAttribute('data-testid', 'SeerrIcon'); }
 
     // The label is a bare text node after the icon. Remove all text nodes
     // and append our own - that leaves the icon wrapper untouched.
-    Array.prototype.slice.call(knopf.childNodes).forEach(function (n) {
-      if (n.nodeType === 3) { knopf.removeChild(n); }
+    Array.prototype.slice.call(button.childNodes).forEach(function (n) {
+      if (n.nodeType === 3) { button.removeChild(n); }
     });
-    knopf.appendChild(document.createTextNode(beschriftung()));
+    button.appendChild(document.createTextNode(label()));
 
-    vorbild.parentElement.appendChild(knopf);
+    template.parentElement.appendChild(button);
   }
 
-  function menuEintragSetzen() {
+  function setMenuEntry() {
     if (!cfg || !cfg.enabled || !cfg.showInDrawer) { return; }
 
-    var schon = document.querySelector('a[data-seerr-menu]');
-    if (schon) {
-      var text = schon.querySelector('.navMenuOptionText');
-      if (text && text.textContent !== beschriftung()) {
-        text.textContent = beschriftung();
+    var existing = document.querySelector('a[data-seerr-menu]');
+    if (existing) {
+      var text = existing.querySelector('.navMenuOptionText');
+      if (text && text.textContent !== label()) {
+        text.textContent = label();
       }
       return;
     }
 
-    var liste = document.querySelector('.libraryMenuOptions');
-    var vorbild = liste && liste.querySelector('a.lnkMediaFolder');
-    if (!liste || !vorbild) { return; }
+    var list = document.querySelector('.libraryMenuOptions');
+    var template = list && list.querySelector('a.lnkMediaFolder');
+    if (!list || !template) { return; }
 
-    var eintrag = vorbild.cloneNode(true);
-    eintrag.setAttribute('href', ROUTE);
-    eintrag.setAttribute('data-seerr-menu', '1');
-    eintrag.removeAttribute('data-itemid');
+    var entry = template.cloneNode(true);
+    entry.setAttribute('href', ROUTE);
+    entry.setAttribute('data-seerr-menu', '1');
+    entry.removeAttribute('data-itemid');
 
-    var symbol = eintrag.querySelector('.navMenuOptionIcon');
+    var symbol = entry.querySelector('.navMenuOptionIcon');
     if (symbol) {
       // Jellyfin sets the icon via the class, not via the content.
       symbol.className = 'material-icons navMenuOptionIcon cloud_download';
     }
-    var text = eintrag.querySelector('.navMenuOptionText');
-    if (text) { text.textContent = beschriftung(); }
+    var text = entry.querySelector('.navMenuOptionText');
+    if (text) { text.textContent = label(); }
 
-    liste.appendChild(eintrag);
+    list.appendChild(entry);
   }
 
   /* ---------------------------------------------------------- Embedded view */
 
-  function kopfHoehe() {
-    var kopf = document.querySelector('header.MuiAppBar-root, .skinHeader');
-    var h = kopf ? Math.round(kopf.getBoundingClientRect().height) : 0;
+  function headerHeight() {
+    var header = document.querySelector('header.MuiAppBar-root, .skinHeader');
+    var h = header ? Math.round(header.getBoundingClientRect().height) : 0;
     return h > 0 ? h : 56;
   }
 
   /* Which path inside Seerr should be shown?
 
-     Passed as a parameter in the address: #/seerr?ziel=%2Fmovie%2F1234
+     Passed as a parameter in the address: #/seerr?target=%2Fmovie%2F1234
      Only paths are accepted, no full URLs - otherwise a planted link could
      open a foreign page in the frame that then looks like part of Jellyfin. */
-  function zielAusHash() {
+  function targetFromHash() {
     var h = location.hash || '';
     var i = h.indexOf('?');
     if (i < 0) { return '/'; }
     var z = '';
     try {
-      z = new URLSearchParams(h.slice(i + 1)).get('ziel') || '';
+      z = new URLSearchParams(h.slice(i + 1)).get('target') || '';
     } catch (e) { z = ''; }
     if (!z || z.charAt(0) !== '/' || z.charAt(1) === '/') { return '/'; }
     return z;
   }
 
-  function ansichtZeigen() {
-    var ziel = zielAusHash();
-    var vorhanden = document.getElementById('seerrAnsicht');
-    if (vorhanden) {
-      vorhanden.style.top = kopfHoehe() + 'px';
+  function showView() {
+    var target = targetFromHash();
+    var existing = document.getElementById('seerrView');
+    if (existing) {
+      existing.style.top = headerHeight() + 'px';
       // When jumping from one result to the next the frame stays and only
       // gets a new address - faster than rebuilding it, and it keeps the
       // sign-in.
-      var f = vorhanden.querySelector('iframe');
-      if (f && f.getAttribute('data-ziel') !== ziel) {
-        f.setAttribute('data-ziel', ziel);
-        f.src = cfg.url + ziel;
+      var f = existing.querySelector('iframe');
+      if (f && f.getAttribute('data-target') !== target) {
+        f.setAttribute('data-target', target);
+        f.src = cfg.url + target;
       }
       return;
     }
 
-    var huelle = document.createElement('div');
-    huelle.id = 'seerrAnsicht';
-    huelle.className = 'sb-ansicht';
-    huelle.style.top = kopfHoehe() + 'px';
+    var wrapper = document.createElement('div');
+    wrapper.id = 'seerrView';
+    wrapper.className = 'sb-view';
+    wrapper.style.top = headerHeight() + 'px';
 
-    var rahmen = document.createElement('iframe');
-    rahmen.className = 'sb-rahmen';
-    rahmen.setAttribute('title', 'Seerr');
+    var frame = document.createElement('iframe');
+    frame.className = 'sb-frame';
+    frame.setAttribute('title', 'Seerr');
     // allow-same-origin is needed so Seerr keeps its session; without it
     // the frame would be signed out on every visit.
-    rahmen.setAttribute('allow', 'fullscreen');
-    rahmen.setAttribute('data-ziel', ziel);
+    frame.setAttribute('allow', 'fullscreen');
+    frame.setAttribute('data-target', target);
 
     // If the frame stays empty, the cause is almost always the address: the
     // browser silently blocks an http page inside an https page, and a
     // LAN-only address is not reachable from outside. An empty blue box tells
     // nobody that - this hint does.
-    var geladen = false;
-    rahmen.addEventListener('load', function () { geladen = true; });
+    var loaded = false;
+    frame.addEventListener('load', function () { loaded = true; });
     setTimeout(function () {
-      if (geladen || !huelle.parentNode) { return; }
-      var hinweis = document.createElement('div');
-      hinweis.className = 'sb-notfall';
-      hinweis.innerHTML = '<p></p><p class="sb-adresse"></p><p></p>';
-      hinweis.querySelector('p').textContent = t('rahmenLeer');
-      hinweis.querySelector('.sb-adresse').textContent = cfg.url;
+      if (loaded || !wrapper.parentNode) { return; }
+      var hint = document.createElement('div');
+      hint.className = 'sb-fallback';
+      hint.innerHTML = '<p></p><p class="sb-address"></p><p></p>';
+      hint.querySelector('p').textContent = t('frameEmpty');
+      hint.querySelector('.sb-address').textContent = cfg.url;
       var link = document.createElement('a');
       link.href = cfg.url;
       link.target = '_blank';
       link.rel = 'noopener';
-      link.textContent = t('oeffnen');
-      hinweis.lastElementChild.appendChild(link);
-      huelle.appendChild(hinweis);
+      link.textContent = t('open');
+      hint.lastElementChild.appendChild(link);
+      wrapper.appendChild(hint);
     }, 6000);
 
-    huelle.appendChild(rahmen);
+    wrapper.appendChild(frame);
 
-    document.body.appendChild(huelle);
-    document.body.classList.add('sb-aktiv');
+    document.body.appendChild(wrapper);
+    document.body.classList.add('sb-active');
 
     /* Pass on the sign-in first, then load.
 
@@ -242,50 +242,50 @@
        and a reload would be needed afterwards. The call costs a moment once
        per page load; after that the session lasts 30 days. If it fails, the
        frame loads anyway - just with the usual login form. */
-    ssoDann(function () { rahmen.src = cfg.url + ziel; });
+    ssoThen(function () { frame.src = cfg.url + target; });
   }
 
-  function ssoDann(weiter) {
-    if (!cfg || !cfg.sso || ssoVersucht) { weiter(); return; }
-    ssoVersucht = true;
+  function ssoThen(next) {
+    if (!cfg || !cfg.sso || ssoTried) { next(); return; }
+    ssoTried = true;
     // If the server hangs, do not wait forever - better show the login form
     // than an empty box.
-    var zeit = setTimeout(weiter, 4000);
-    holen('/SeerrBridge/sso', { method: 'POST' })
-      .then(function () { clearTimeout(zeit); weiter(); })
-      .catch(function () { clearTimeout(zeit); weiter(); });
+    var time = setTimeout(next, 4000);
+    fetch('/SeerrBridge/sso', { method: 'POST' })
+      .then(function () { clearTimeout(time); next(); })
+      .catch(function () { clearTimeout(time); next(); });
   }
 
-  function ansichtVerbergen() {
-    var h = document.getElementById('seerrAnsicht');
+  function hideView() {
+    var h = document.getElementById('seerrView');
     if (h && h.parentNode) { h.parentNode.removeChild(h); }
-    document.body.classList.remove('sb-aktiv');
+    document.body.classList.remove('sb-active');
   }
 
-  function routePruefen() {
+  function checkRoute() {
     if (!cfg || !cfg.enabled) { return; }
-    var aktiv = (location.hash || '').indexOf('#/seerr') !== -1;
-    if (aktiv) { ansichtZeigen(); } else { ansichtVerbergen(); }
+    var active = (location.hash || '').indexOf('#/seerr') !== -1;
+    if (active) { showView(); } else { hideView(); }
   }
 
   /* ----------------------------------------------------------------- Search */
 
-  function suchFeld() {
-    var kandidaten = document.querySelectorAll(
+  function searchField() {
+    var candidates = document.querySelectorAll(
       'input[type="search"], input.searchfields-txtSearch, #searchTextInput,'
       + ' .searchFields input, .searchfields input, input[placeholder]');
-    for (var i = 0; i < kandidaten.length; i++) {
-      var e = kandidaten[i];
+    for (var i = 0; i < candidates.length; i++) {
+      var e = candidates[i];
       if (e.offsetParent !== null && e.type !== 'password') { return e; }
     }
     return null;
   }
 
-  function suchSeite() {
+  function searchPage() {
     return (location.hash || '').indexOf('#/search') === 0;
   }
 
-  function zielBehaelter() {
+  function targetContainer() {
     // The visible content of the search page. Several candidates, because
     // Jellyfin mounts the search page differently depending on version.
     return document.querySelector('.searchResults')
@@ -300,214 +300,214 @@
      "Shows") as its own section; inserting after the last of them is more
      reliable than appending to the container, because Jellyfin finishes its
      groups after us. */
-  function einordnen(a) {
-    var gruppen = document.querySelectorAll(
+  function classify(a) {
+    var groups = document.querySelectorAll(
       '.mainAnimatedPage:not(.hide) .verticalSection, .searchResults .verticalSection');
-    var letzte = null;
-    for (var i = gruppen.length - 1; i >= 0; i--) {
-      if (gruppen[i] !== a && !a.contains(gruppen[i])) { letzte = gruppen[i]; break; }
+    var last = null;
+    for (var i = groups.length - 1; i >= 0; i--) {
+      if (groups[i] !== a && !a.contains(groups[i])) { last = groups[i]; break; }
     }
 
-    if (letzte && letzte.parentNode) {
-      if (letzte.nextSibling !== a) {
-        letzte.parentNode.insertBefore(a, letzte.nextSibling);
+    if (last && last.parentNode) {
+      if (last.nextSibling !== a) {
+        last.parentNode.insertBefore(a, last.nextSibling);
       }
       return true;
     }
 
-    var ziel = zielBehaelter();
-    if (!ziel) { return false; }
-    if (ziel.lastElementChild !== a) { ziel.appendChild(a); }
+    var target = targetContainer();
+    if (!target) { return false; }
+    if (target.lastElementChild !== a) { target.appendChild(a); }
     return true;
   }
 
-  function abschnitt() {
-    var vorhanden = document.getElementById('seerrTreffer');
-    if (vorhanden) { return vorhanden; }
+  function section() {
+    var existing = document.getElementById('seerrResult');
+    if (existing) { return existing; }
 
     var a = document.createElement('div');
-    a.id = 'seerrTreffer';
+    a.id = 'seerrResult';
     // Reuse Jellyfin's own classes instead of inventing spacing: the left
     // margin is not on the section but in "padded-left" on the heading and
     // tile row. Rebuilding it means a fixed pixel value that is wrong again on
     // narrow devices - Jellyfin varies this spacing with window width.
-    a.className = 'sb-abschnitt verticalSection';
+    a.className = 'sb-section verticalSection';
     a.innerHTML =
-      '<h2 class="sb-ueberschrift sectionTitle sectionTitle-cards padded-left padded-right"></h2>'
-      + '<div class="sb-reihe padded-left padded-right"></div>';
-    a.querySelector('.sb-ueberschrift').textContent = t('vorschlaege');
-    return einordnen(a) ? a : null;
+      '<h2 class="sb-heading sectionTitle sectionTitle-cards padded-left padded-right"></h2>'
+      + '<div class="sb-row padded-left padded-right"></div>';
+    a.querySelector('.sb-heading').textContent = t('suggestions');
+    return classify(a) ? a : null;
   }
 
-  function zustandText(z) {
-    if (z === 'vorhanden') { return t('vorhanden'); }
-    if (z === 'angefragt') { return t('angefragt'); }
-    if (z === 'in Arbeit') { return t('arbeit'); }
-    if (z === 'teilweise') { return t('teilweise'); }
+  function stateText(z) {
+    if (z === 'available') { return t('available'); }
+    if (z === 'requested') { return t('requested'); }
+    if (z === 'processing') { return t('processing'); }
+    if (z === 'partial') { return t('partial'); }
     return '';
   }
 
   /* Address of a result in Seerr. Movies live under /movie/<id>, shows
      under /tv/<id> - the same TMDB id in both cases. */
-  function trefferZiel(e) {
-    return ROUTE + '?ziel='
+  function resultTarget(e) {
+    return ROUTE + '?target='
       + encodeURIComponent('/' + (e.mediaType === 'tv' ? 'tv' : 'movie') + '/' + e.tmdbId);
   }
 
-  function kachel(e) {
+  function tile(e) {
     // A real link, not a click handler: middle-click, keyboard navigation and
     // the link target preview work like everywhere else.
     var k = document.createElement('a');
-    k.className = 'sb-kachel';
-    k.setAttribute('href', trefferZiel(e));
+    k.className = 'sb-tile';
+    k.setAttribute('href', resultTarget(e));
     k.setAttribute('title', e.overview || e.title);
 
-    var bild = document.createElement('div');
-    bild.className = 'sb-bild';
-    if (e.poster) { bild.style.backgroundImage = 'url("' + e.poster + '")'; }
-    k.appendChild(bild);
+    var image = document.createElement('div');
+    image.className = 'sb-image';
+    if (e.poster) { image.style.backgroundImage = 'url("' + e.poster + '")'; }
+    k.appendChild(image);
 
-    var titel = document.createElement('div');
-    titel.className = 'sb-titel';
-    titel.textContent = e.title + (e.year ? ' (' + e.year + ')' : '');
-    titel.title = e.overview || '';
-    k.appendChild(titel);
+    var title = document.createElement('div');
+    title.className = 'sb-title';
+    title.textContent = e.title + (e.year ? ' (' + e.year + ')' : '');
+    title.title = e.overview || '';
+    k.appendChild(title);
 
-    var unten = document.createElement('div');
-    unten.className = 'sb-unten';
+    var bottom = document.createElement('div');
+    bottom.className = 'sb-bottom';
 
     if (e.requestable) {
-      var knopf = document.createElement('button');
-      knopf.type = 'button';
-      knopf.className = 'sb-knopf';
-      knopf.textContent = t('anfragen');
-      knopf.addEventListener('click', function (ereignis) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'sb-button';
+      button.textContent = t('requests');
+      button.addEventListener('click', function (event) {
         // The button sits inside a link - without this a click on
         // "Request" would also open the detail page.
-        ereignis.preventDefault();
-        ereignis.stopPropagation();
-        knopf.disabled = true;
-        knopf.textContent = t('laeuft');
-        holen('/SeerrBridge/request', {
+        event.preventDefault();
+        event.stopPropagation();
+        button.disabled = true;
+        button.textContent = t('running');
+        fetch('/SeerrBridge/request', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ MediaType: e.mediaType, TmdbId: e.tmdbId }),
         }).then(function (r) {
-          knopf.textContent = r && r.ok ? t('fertig') : (r && r.text) || t('fehler');
-          knopf.classList.add(r && r.ok ? 'sb-ok' : 'sb-fehler');
+          button.textContent = r && r.ok ? t('done') : (r && r.text) || t('error');
+          button.classList.add(r && r.ok ? 'sb-ok' : 'sb-error');
         }).catch(function () {
-          knopf.textContent = t('fehler');
-          knopf.classList.add('sb-fehler');
+          button.textContent = t('error');
+          button.classList.add('sb-error');
         });
       });
-      unten.appendChild(knopf);
+      bottom.appendChild(button);
     } else {
-      var hinweis = document.createElement('span');
-      hinweis.className = 'sb-hinweis';
-      hinweis.textContent = zustandText(e.status);
-      unten.appendChild(hinweis);
+      var hint = document.createElement('span');
+      hint.className = 'sb-hint';
+      hint.textContent = stateText(e.status);
+      bottom.appendChild(hint);
     }
 
-    k.appendChild(unten);
+    k.appendChild(bottom);
     return k;
   }
 
-  function suchen(begriff) {
-    if (!cfg || !cfg.search || !suchSeite()) { return; }
-    if (!begriff || begriff.length < 2) {
-      var alt = document.getElementById('seerrTreffer');
+  function search(term) {
+    if (!cfg || !cfg.search || !searchPage()) { return; }
+    if (!term || term.length < 2) {
+      var alt = document.getElementById('seerrResult');
       if (alt && alt.parentNode) { alt.parentNode.removeChild(alt); }
       return;
     }
 
-    holen('/SeerrBridge/search?q=' + encodeURIComponent(begriff)).then(function (d) {
-      var a = abschnitt();
+    fetch('/SeerrBridge/search?q=' + encodeURIComponent(term)).then(function (d) {
+      var a = section();
       if (!a) { return; }
       // The heading is set on creation, but the section is reused. This keeps
       // the heading text in sync if it ever changes.
-      var ueber = a.querySelector('.sb-ueberschrift');
-      if (ueber && ueber.textContent !== t('vorschlaege')) {
-        ueber.textContent = t('vorschlaege');
+      var headingEl = a.querySelector('.sb-heading');
+      if (headingEl && headingEl.textContent !== t('suggestions')) {
+        headingEl.textContent = t('suggestions');
       }
-      var reihe = a.querySelector('.sb-reihe');
-      reihe.innerHTML = '';
+      var row = a.querySelector('.sb-row');
+      row.innerHTML = '';
       var items = (d && d.items) || [];
       if (!items.length) {
         a.parentNode.removeChild(a);
         return;
       }
 
-      items.forEach(function (e) { reihe.appendChild(kachel(e)); });
+      items.forEach(function (e) { row.appendChild(tile(e)); });
 
-      einordnen(a);
+      classify(a);
     }).catch(function () { /* silent - search must not fail because of this */ });
   }
 
-  function sucheAnbinden() {
+  function bindSearch() {
     if (!cfg || !cfg.search) { return; }
-    var feld = suchFeld();
-    if (!feld || feld.getAttribute('data-seerr-gebunden')) { return; }
-    feld.setAttribute('data-seerr-gebunden', '1');
-    feld.addEventListener('input', function () {
-      var wert = feld.value;
-      if (suchTakt) { clearTimeout(suchTakt); }
+    var field = searchField();
+    if (!field || field.getAttribute('data-seerr-bound')) { return; }
+    field.setAttribute('data-seerr-bound', '1');
+    field.addEventListener('input', function () {
+      var value = field.value;
+      if (searchTimer) { clearTimeout(searchTimer); }
       // Deliberately slow: searching on every keystroke loads Seerr and
       // returns results for half-typed words.
-      suchTakt = setTimeout(function () { suchen(wert); }, 450);
+      searchTimer = setTimeout(function () { search(value); }, 450);
     });
   }
 
   /* ---------------------------------------------------------------- Startup */
 
-  function auffrischen() {
-    kopfKnopfSetzen();
-    menuEintragSetzen();
-    routePruefen();
-    if (suchSeite()) {
-      sucheAnbinden();
+  function refresh() {
+    setHeaderButton();
+    setMenuEntry();
+    checkRoute();
+    if (searchPage()) {
+      bindSearch();
       // Jellyfin rebuilds its groups on every keystroke - afterwards our
       // section is out of place and has to be re-positioned.
-      var a = document.getElementById('seerrTreffer');
-      if (a) { einordnen(a); }
+      var a = document.getElementById('seerrResult');
+      if (a) { classify(a); }
     }
   }
 
   /* The settings are only given to signed-in users, so wait for the web client's
      token first. Checking costs nothing; on the sign-in page it simply keeps waiting. */
-  function angemeldet() {
+  function signedIn() {
     try {
       return !!(window.ApiClient && window.ApiClient.accessToken && window.ApiClient.accessToken());
     } catch (e) { return false; }
   }
 
   function start() {
-    if (!angemeldet()) { setTimeout(start, 1000); return; }
-    holen('/SeerrBridge/config')
+    if (!signedIn()) { setTimeout(start, 1000); return; }
+    fetch('/SeerrBridge/config')
       .then(function (c) {
         cfg = c;
         if (!cfg || !cfg.enabled) { return; }
 
-        var stil = document.createElement('link');
-        stil.rel = 'stylesheet';
-        stil.href = basis() + '/SeerrBridge/client.css';
-        document.head.appendChild(stil);
+        var style = document.createElement('link');
+        style.rel = 'stylesheet';
+        style.href = baseUrl() + '/SeerrBridge/client.css';
+        document.head.appendChild(style);
 
-        window.addEventListener('hashchange', auffrischen);
+        window.addEventListener('hashchange', refresh);
         window.addEventListener('resize', function () {
-          var h = document.getElementById('seerrAnsicht');
-          if (h) { h.style.top = kopfHoehe() + 'px'; }
+          var h = document.getElementById('seerrView');
+          if (h) { h.style.top = headerHeight() + 'px'; }
         });
 
         // React rebuilds the header on every page change and throws out
         // anything foreign. The observer re-adds it afterwards - throttled,
         // because otherwise it fires on every little change in the tree.
-        var geplant = false;
-        beobachter = new MutationObserver(function () {
-          if (geplant) { return; }
-          geplant = true;
-          setTimeout(function () { geplant = false; auffrischen(); }, 120);
+        var scheduled = false;
+        observer = new MutationObserver(function () {
+          if (scheduled) { return; }
+          scheduled = true;
+          setTimeout(function () { scheduled = false; refresh(); }, 120);
         });
-        beobachter.observe(document.body, { childList: true, subtree: true });
+        observer.observe(document.body, { childList: true, subtree: true });
 
         /* Additionally, a quiet periodic re-check.
            The observer alone is not enough: while React rebuilds a page, it
@@ -517,9 +517,9 @@
            the next click. A periodic check costs one DOM query and makes this
            independent of timing. Short enough that the gap after a page change
            does not show as flicker. */
-        setInterval(auffrischen, 400);
+        setInterval(refresh, 400);
 
-        auffrischen();
+        refresh();
       })
       .catch(function () {
         /* Not configured, or the token was no longer valid: try again after the next sign-in. */

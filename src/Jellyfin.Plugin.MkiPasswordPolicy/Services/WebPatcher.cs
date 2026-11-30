@@ -15,11 +15,11 @@ namespace Jellyfin.Plugin.MkiPasswordPolicy.Services;
 // the live password hints while the plugin has something to enforce.
 public class WebPatcher : IHostedService
 {
-	private const string Skript = "<script src=\"../MkiPasswordPolicy/client.js\" data-mki-password-policy-injected=\"1\" data-mode=\"{0}\" defer></script>";
+	private const string Script = "<script src=\"../MkiPasswordPolicy/client.js\" data-mki-password-policy-injected=\"1\" data-mode=\"{0}\" defer></script>";
 
-	private static readonly Regex Eintrag = new("\\s*<script[^>]*mki-password-policy-injected[^>]*></script>", RegexOptions.IgnoreCase);
+	private static readonly Regex Entry = new("\\s*<script[^>]*mki-password-policy-injected[^>]*></script>", RegexOptions.IgnoreCase);
 
-	private readonly object _sperre = new();
+	private readonly object _lock = new();
 
 	private readonly IApplicationPaths _paths;
 
@@ -51,10 +51,10 @@ public class WebPatcher : IHostedService
 	{
 		try
 		{
-			bool aktiv = Policy.Configured(Plugin.Config) || _store.AnyMustChange();
-			lock (_sperre)
+			bool active = Policy.Configured(Plugin.Config) || _store.AnyMustChange();
+			lock (_lock)
 			{
-				Schreiben(aktiv ? "full" : "link");
+				Write(active ? "full" : "link");
 			}
 		}
 		catch (Exception ex)
@@ -63,64 +63,64 @@ public class WebPatcher : IHostedService
 		}
 	}
 
-	private void Schreiben(string modus)
+	private void Write(string mode)
 	{
-		string? wurzel = WebWurzel();
-		if (wurzel == null)
+		string? root = WebRoot();
+		if (root == null)
 		{
 			_logger.LogWarning("Web client folder not found - the password dialog will be missing in browsers");
 			return;
 		}
-		string datei = Path.Combine(wurzel, "index.html");
-		string alt = File.ReadAllText(datei);
-		string neu = Eintrag.Replace(alt, string.Empty);
-		int ende = neu.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
-		if (ende < 0)
+		string file = Path.Combine(root, "index.html");
+		string original = File.ReadAllText(file);
+		string updated = Entry.Replace(original, string.Empty);
+		int end = updated.LastIndexOf("</body>", StringComparison.OrdinalIgnoreCase);
+		if (end < 0)
 		{
 			_logger.LogWarning("No </body> found in index.html");
 			return;
 		}
-		neu = neu.Insert(ende, string.Format(CultureInfo.InvariantCulture, Skript, modus));
-		if (neu != alt)
+		updated = updated.Insert(end, string.Format(CultureInfo.InvariantCulture, Script, mode));
+		if (updated != original)
 		{
-			DateiSchreiben(datei, neu);
-			_logger.LogInformation("MKI Password Policy web client script set to {Mode} mode ({Path})", modus, datei);
+			WriteFile(file, updated);
+			_logger.LogInformation("MKI Password Policy web client script set to {Mode} mode ({Path})", mode, file);
 		}
 	}
 
 	// Called when the plugin is uninstalled, so the web client does not keep loading a script that is gone.
-	public static void Entfernen(IApplicationPaths paths)
+	public static void Remove(IApplicationPaths paths)
 	{
-		string? wurzel = WebWurzel(paths);
-		if (wurzel == null)
+		string? root = WebRoot(paths);
+		if (root == null)
 		{
 			return;
 		}
-		string datei = Path.Combine(wurzel, "index.html");
-		string alt = File.ReadAllText(datei);
-		string neu = Eintrag.Replace(alt, string.Empty);
-		if (neu != alt)
+		string file = Path.Combine(root, "index.html");
+		string original = File.ReadAllText(file);
+		string updated = Entry.Replace(original, string.Empty);
+		if (updated != original)
 		{
-			DateiSchreiben(datei, neu);
+			WriteFile(file, updated);
 		}
 	}
 
-	private string? WebWurzel() => WebWurzel(_paths);
+	private string? WebRoot() => WebRoot(_paths);
 
-	private static string? WebWurzel(IApplicationPaths paths)
+	private static string? WebRoot(IApplicationPaths paths)
 	{
-		string?[] kandidaten =
+		string?[] candidates =
 		{
 			TryGet(() => paths.WebPath),
 			"/jellyfin/jellyfin-web",
 			"/usr/share/jellyfin/web",
 			"/usr/lib/jellyfin/bin/jellyfin-web"
 		};
-		foreach (string? pfad in kandidaten)
+		foreach (string? path in candidates)
 		{
-			if (!string.IsNullOrEmpty(pfad) && File.Exists(Path.Combine(pfad, "index.html")))
+			if (!string.IsNullOrEmpty(path) && File.Exists(Path.Combine(path, "index.html")))
 			{
-				return pfad;
+				return path;
 			}
 		}
 		return null;
@@ -140,13 +140,13 @@ public class WebPatcher : IHostedService
 
 	// Through a temporary file, so a crash mid-write cannot leave a cut-off index.html behind. Where the folder
 	// allows no new files, the file is written in place as before.
-	private static void DateiSchreiben(string datei, string inhalt)
+	private static void WriteFile(string file, string content)
 	{
-		string tmp = datei + ".mki-passwordpolicy.tmp";
+		string tmp = file + ".mki-passwordpolicy.tmp";
 		try
 		{
-			File.WriteAllText(tmp, inhalt);
-			File.Move(tmp, datei, overwrite: true);
+			File.WriteAllText(tmp, content);
+			File.Move(tmp, file, overwrite: true);
 			return;
 		}
 		catch (UnauthorizedAccessException)
@@ -162,6 +162,6 @@ public class WebPatcher : IHostedService
 		catch (Exception)
 		{
 		}
-		File.WriteAllText(datei, inhalt);
+		File.WriteAllText(file, content);
 	}
 }
