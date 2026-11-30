@@ -326,8 +326,8 @@ public class SeerrClient
 		{
 			missing = !_accountMapping.ContainsKey(key);
 		}
-		TimeSpan alter = DateTime.UtcNow - _mappingLoadedAt;
-		if (alter > TimeSpan.FromMinutes(30L) || (missing && alter > TimeSpan.FromMinutes(1L)))
+		TimeSpan age = DateTime.UtcNow - _mappingLoadedAt;
+		if (age > TimeSpan.FromMinutes(30L) || (missing && age > TimeSpan.FromMinutes(1L)))
 		{
 			await LoadMappingAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
 		}

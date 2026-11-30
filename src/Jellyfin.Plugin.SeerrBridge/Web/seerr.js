@@ -47,7 +47,7 @@
     return h;
   }
 
-  function fetch(path, options) {
+  function apiFetch(path, options) {
     options = options || {};
     options.headers = Object.assign(headerLines(), options.headers || {});
     return fetch(baseUrl() + path, options).then(function (r) {
@@ -174,7 +174,9 @@
     if (i < 0) { return '/'; }
     var z = '';
     try {
-      z = new URLSearchParams(h.slice(i + 1)).get('target') || '';
+      var q = new URLSearchParams(h.slice(i + 1));
+      // 'ziel' is the parameter name links used before 1.5.2.0.
+      z = q.get('target') || q.get('ziel') || '';
     } catch (e) { z = ''; }
     if (!z || z.charAt(0) !== '/' || z.charAt(1) === '/') { return '/'; }
     return z;
@@ -251,7 +253,7 @@
     // If the server hangs, do not wait forever - better show the login form
     // than an empty box.
     var time = setTimeout(next, 4000);
-    fetch('/SeerrBridge/sso', { method: 'POST' })
+    apiFetch('/SeerrBridge/sso', { method: 'POST' })
       .then(function () { clearTimeout(time); next(); })
       .catch(function () { clearTimeout(time); next(); });
   }
@@ -381,14 +383,14 @@
       button.type = 'button';
       button.className = 'sb-button';
       button.textContent = t('requests');
-      button.addEventListener('click', function (event) {
+      button.addEventListener('click', function (evt) {
         // The button sits inside a link - without this a click on
         // "Request" would also open the detail page.
-        event.preventDefault();
-        event.stopPropagation();
+        evt.preventDefault();
+        evt.stopPropagation();
         button.disabled = true;
         button.textContent = t('running');
-        fetch('/SeerrBridge/request', {
+        apiFetch('/SeerrBridge/request', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify({ MediaType: e.mediaType, TmdbId: e.tmdbId }),
@@ -420,7 +422,7 @@
       return;
     }
 
-    fetch('/SeerrBridge/search?q=' + encodeURIComponent(term)).then(function (d) {
+    apiFetch('/SeerrBridge/search?q=' + encodeURIComponent(term)).then(function (d) {
       var a = section();
       if (!a) { return; }
       // The heading is set on creation, but the section is reused. This keeps
@@ -482,7 +484,7 @@
 
   function start() {
     if (!signedIn()) { setTimeout(start, 1000); return; }
-    fetch('/SeerrBridge/config')
+    apiFetch('/SeerrBridge/config')
       .then(function (c) {
         cfg = c;
         if (!cfg || !cfg.enabled) { return; }

@@ -410,9 +410,12 @@
   };
 
   function upgradeCss(css) {
-    return String(css).replace(/mh-[a-z0-9-]+/g, function (name) {
-      return Object.prototype.hasOwnProperty.call(LEGACY_CSS_NAMES, name) ? LEGACY_CSS_NAMES[name] : name;
-    });
+    // Only whole names: not inside longer words or paths (e.g. url(/img/mh-bild.png)).
+    return String(css)
+      .replace(/(^|[^A-Za-z0-9_\/-]|--)(mh-[a-z0-9-]+)(?![A-Za-z0-9_-])/g, function (all, before, cls) {
+        return before + (Object.prototype.hasOwnProperty.call(LEGACY_CSS_NAMES, cls) ? LEGACY_CSS_NAMES[cls] : cls);
+      })
+      .replace(/\[data-nutzer(?![A-Za-z0-9_-])/g, '[data-user');
   }
 
   var STORAGE_PREFIX = 'mediahero.list.v2.';
@@ -421,6 +424,16 @@
 
   function storageKey(forUser) {
     return STORAGE_PREFIX + (forUser == null ? currentUserId() : forUser);
+  }
+
+  // Removes cache entries written by versions before 1.5.1.0, whoever they belong to.
+  function dropLegacyStorage() {
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (k && k.indexOf(LEGACY_STORAGE_PREFIX) === 0) localStorage.removeItem(k);
+      }
+    } catch (e) { /* storage blocked */ }
   }
 
   function fromStorage() {
@@ -526,7 +539,7 @@
     mount();
   }
 
-  function fetch() {
+  function loadItems() {
     var forUser = currentUserId();
     if (data && dataOwner === forUser) return Promise.resolve(data);
     data = null;
@@ -572,7 +585,7 @@
     if (available) return;
 
     running = true;
-    fetch().then(function (j) {
+    loadItems().then(function (j) {
       running = false;
       if (!j || !j.Display || j.Display.enabled === false) return;
       if (!isHomePage()) return;
@@ -697,6 +710,7 @@
   }
 
   function start() {
+    dropLegacyStorage();
     style();
     /* Kick off immediately.
 
@@ -705,7 +719,7 @@
        bailed out earlier on the missing anchor. So Jellyfin's build and ours
        ran one after the other instead of in parallel. Now it is started
        here - by the time the home screen is up, the list is usually ready. */
-    fetch();
+    loadItems();
     mount();
     window.addEventListener('hashchange', function () {
       /* This used to discard everything and refetch on the next build - which
