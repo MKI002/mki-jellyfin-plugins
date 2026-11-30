@@ -9,6 +9,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiContinueWatching/logo.png",
     "versions": [
       {
+        "version": "1.0.1.0",
+        "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.16.0/mkicontinuewatching_1.0.1.0.zip",
+        "checksum": "726df017b71595fc4b7e2907d3798be5",
+        "timestamp": "2026-11-30T22:05:18Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "First release. A Remove button on Continue Watching cards in the web client (on hover next to Mark played and Favorite, always visible on touch screens), with Undo. Optional daily auto cleanup of videos a user has not played for a set number of days, with a preview of what it would clear, Clean up now, and Undo for every run. Only the resume position is cleared; nothing is deleted or marked as watched. Everything starts turned off.",
         "targetAbi": "12.0.0.0",
@@ -46,6 +54,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MediaHero/logo.png",
     "versions": [
+      {
+        "version": "1.5.1.0",
+        "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept. The banner's style class names are now English too (for example mh-title instead of mh-titel). Custom CSS written for the old names keeps working, because the plugin translates them automatically.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.16.0/mediahero_1.5.1.0.zip",
+        "checksum": "4c474b7342cd76bc5ed9254fd406c1d8",
+        "timestamp": "2026-11-30T22:05:18Z"
+      },
       {
         "version": "1.5.0.0",
         "changelog": "New settings page in the shared MKI design, with tabs for Sources, Filters, Look, Details & buttons and Behavior. A live preview draws your own list with the banner's own code at the size of your window and follows every slider while you drag; a small copy stays in the corner while you scroll. The header shows how many titles your list has, how old it is, and how many sources and library places are in use. Text placement is set by dragging the text block, layouts are picked from drawings, and Find a setting jumps to any option. The Seerr address and key can be taken over from MKI Seerr Bridge in one click. Settings save as soon as you change them, with undo, and the list is rebuilt once after each change; turning the banner off asks first. Works on phones and in light and dark themes.",
@@ -122,6 +138,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiMergeVersions/logo.png",
     "versions": [
       {
+        "version": "1.4.1.0",
+        "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.16.0/mkimergeversions_1.4.1.0.zip",
+        "checksum": "3d6ace83c2d5915d262885bc03924bf3",
+        "timestamp": "2026-11-30T22:05:18Z"
+      },
+      {
         "version": "1.4.0.0",
         "changelog": "New setting: choose the primary version of a merged movie, either 1080p or the highest resolution. The highest resolution stays the default. With \"Apply to existing merges\" on, the next run switches existing merges to your choice, so a switch to 1080p makes merged movies open and play in their 1080p version. A movie without a 1080p file uses the version closest to it (720p before 4K, 4K before a DVD copy). Favourites, ratings and likes now move with the primary version, so nothing seems lost after a switch. Changing the choice while live asks first.",
         "targetAbi": "12.0.0.0",
@@ -180,6 +204,14 @@
     "category": "Authentication",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiPasswordPolicy/logo.png",
     "versions": [
+      {
+        "version": "1.1.2.0",
+        "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.16.0/mkipasswordpolicy_1.1.2.0.zip",
+        "checksum": "0b2bd91bafa529ad4aa0de9fdd3e67eb",
+        "timestamp": "2026-11-30T22:05:18Z"
+      },
       {
         "version": "1.1.1.0",
         "changelog": "Leaves guest accounts of MKI Guest Pass alone: they have no password by design, so they are never locked for having none, never asked for a new password, cannot get a temporary password and are left out of the user list and of requests for everyone. Nothing else changes.",
@@ -290,6 +322,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.SeerrBridge/logo.png",
     "versions": [
+      {
+        "version": "1.5.2.0",
+        "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.16.0/seerrbridge_1.5.2.0.zip",
+        "checksum": "ead9b3b89bb18d002f615582aa778b28",
+        "timestamp": "2026-11-30T22:05:18Z"
+      },
       {
         "version": "1.5.1.0",
         "changelog": "Fixes single sign-on creating a second Seerr account. The sign-in handed to Seerr now carries your Jellyfin user id in the same form Jellyfin itself uses, so Seerr finds your existing account instead of making a new one without its admin rights and requests. If SSO already created a duplicate, delete it in Seerr under Users.",
