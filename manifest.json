@@ -291,6 +291,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.SeerrBridge/logo.png",
     "versions": [
       {
+        "version": "1.5.1.0",
+        "changelog": "Fixes single sign-on creating a second Seerr account. The sign-in handed to Seerr now carries your Jellyfin user id in the same form Jellyfin itself uses, so Seerr finds your existing account instead of making a new one without its admin rights and requests. If SSO already created a duplicate, delete it in Seerr under Users.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.15.0/seerrbridge_1.5.1.0.zip",
+        "checksum": "ce92b2b6ad8e9a16ad4205e293bab6f8",
+        "timestamp": "2026-11-30T21:37:31Z"
+      },
+      {
         "version": "1.5.0.0",
         "changelog": "New settings page in the shared MKI design, with tabs for Connection, Menu & search and Sign-in. A diagram shows both roads to Seerr and whether each one answers, a connection test runs by itself after an address change, and the page warns about address problems such as mixed http and https. A sketch shows where the Requests button lands, and Try a search previews the suggestions. Settings save as soon as you change them, with undo; changes that affect requests or sign-in ask first. Works on phones and in light and dark themes.",
         "targetAbi": "12.0.0.0",
