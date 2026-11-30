@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><link rel="stylesheet" href="base.css">
+<style>
+/* The picture for GitHub's Settings -> General -> Social preview, 1280 x 640. Link cards crop
+   the edges, so the text keeps well inside. */
+.canvas{width:1280px;height:640px;border-radius:0;background:#0a0a0d}
+.glow{position:absolute;left:-320px;top:-420px;width:1100px;height:900px;border-radius:50%;background:radial-gradient(closest-side,rgba(34,229,212,.17),transparent)}
+.glow.b{left:auto;right:-380px;top:auto;bottom:-520px;background:radial-gradient(closest-side,rgba(255,60,172,.16),transparent)}
+.kicker{position:absolute;left:80px;top:158px;font:600 15px/1 ui-monospace,"DejaVu Sans Mono",monospace;letter-spacing:.42em;color:rgba(255,255,255,.62)}
+h1{position:absolute;left:76px;top:196px;margin:0;font-weight:800;font-size:92px;line-height:.98;letter-spacing:-.035em}
+h1 em{font-style:normal;background:linear-gradient(90deg,#22d3ee,#34e5a1 55%,#a3f04a);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sub{position:absolute;left:80px;top:404px;width:400px;font-size:23px;line-height:1.42;color:rgba(255,255,255,.72);text-wrap:balance}
+.shot{position:absolute;border-radius:14px;overflow:hidden;border:1px solid rgba(255,255,255,.14);box-shadow:0 40px 110px rgba(0,0,0,.85)}
+.shot img{display:block;width:100%}
+.wall{left:740px;top:44px;width:720px}
+.hero{left:570px;top:356px;width:640px}
+</style>
+<div class="canvas" id="c">
+  <i class="glow"></i><i class="glow b"></i>
+  <div class="kicker">JELLYFIN · PLUGIN REPOSITORY</div>
+  <h1><em>MKI</em><br>PLUGINS</h1>
+  <div class="sub">Seven plugins that fix what Jellyfin leaves to you, installed from one address.</div>
+  <div class="shot wall"><img src="raw/style-PosterWall.png"></div>
+  <div class="shot hero"><img src="raw/mediahero.png"></div>
+</div>

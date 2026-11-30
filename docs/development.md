@@ -76,9 +76,17 @@ Everything under `docs/readme/` is made from the settings page demos by one scri
 ```bash
 node build/readme-media.cjs            # all pictures and the clip
 node build/readme-media.cjs --stills   # pictures only
+node build/readme-media.cjs --clip     # the clip only
 ```
 
-It needs Python 3, Node with Playwright and Chromium, and ffmpeg. It builds the demo site into a
-temporary folder, opens it straight from disk, crops one card per plugin and records the short
-walk-through. Run it again after a settings page changed in a way the README shows. A new plugin
-needs its own crop in the script and its own section in the README.
+It needs Python 3, Node with Playwright and Chromium, and ffmpeg built with libwebp. It builds the
+demo site into a temporary folder, opens it straight from disk, crops one card per plugin and
+records the short walk-through. Run it again after a settings page changed in a way the README
+shows. A new plugin needs its own crop in the script and its own section in the README.
+
+The clip is filmed at twice the window size and saved as animated WebP, 1760 pixels wide, so it
+stays sharp on a high-density screen. It is not a GIF on purpose: a GIF holds 256 colours and
+turns the dark pages blurry and speckled.
+
+`docs/readme/social-preview.png` is the picture for *Settings → General → Social preview* on
+GitHub, 1280 by 640 pixels. Its layout is `docs/readme/src/social.html`.
