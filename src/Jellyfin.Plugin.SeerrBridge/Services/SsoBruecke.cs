@@ -5,9 +5,9 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Extensions.Json;
 using Jellyfin.Plugin.SeerrBridge.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller.Authentication;
@@ -220,10 +220,8 @@ public class SsoBruecke : IStartupFilter
 		{
 			return null;
 		}
-		return JsonSerializer.Serialize<AuthenticationResult>(authorizedRequest, new JsonSerializerOptions
-		{
-			PropertyNamingPolicy = null,
-			DefaultIgnoreCondition = JsonIgnoreCondition.Never
-		});
+		// Jellyfin's own API options, so ids go out without dashes like a real sign-in. Seerr matches users by that string,
+		// and the default serializer's dashed ids made it create a second account for every SSO user.
+		return JsonSerializer.Serialize<AuthenticationResult>(authorizedRequest, JsonDefaults.Options);
 	}
 }
