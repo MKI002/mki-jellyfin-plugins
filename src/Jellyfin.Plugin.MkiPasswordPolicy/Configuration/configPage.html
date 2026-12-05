@@ -795,6 +795,12 @@
 #MkiPwConfigPage .pw-dlg-seg { display: flex; flex-wrap: wrap; overflow: visible; }
 #MkiPwConfigPage .pw-dlg-opt { display: flex; gap: 10px; align-items: flex-start; padding: 10px 12px; border-radius: 10px; background: var(--mk-surface-2); border: 1px solid var(--mk-line); font-size: .9rem; color: var(--mk-text); cursor: pointer; }
 #MkiPwConfigPage .pw-dlg-opt .mk-check { margin-top: 2px; flex: none; }
+#MkiPwConfigPage .pw-dlg-opts { display: grid; gap: 8px; }
+#MkiPwConfigPage .pw-dlg-opt__text { display: grid; gap: 2px; min-width: 0; }
+#MkiPwConfigPage .pw-dlg-opt__text b { font-weight: 700; }
+#MkiPwConfigPage .pw-dlg-opt__text small { font-size: .82rem; line-height: 1.45; color: var(--mk-dim); }
+#MkiPwConfigPage .pw-dlg-opt:focus-within { border-color: var(--mk-on); }
+#MkiPwConfigPage .pw-dlg-warn { color: var(--mk-warn); }
 
 /* what users see */
 #MkiPwConfigPage .pw-see { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -2480,7 +2486,7 @@ function releaseOne(u) {
     : opens ? u.Name + ' has no password and no profile: after cancelling, anyone who knows the name can sign in without a password. Give it a temporary password instead.'
     : u.Name + ' can then sign in again with the current password.' + ((+c.ExpiryDays || 0) > 0 ? ' The password expiry is counted again from today.' : '');
   return kit.dialog({ title: 'Cancel the request for ' + u.Name + '?', body: body, icon: 'undo', tone: nopw ? 'warn' : 'accent', buttons: buttons, cancelValue: false }).then(function (v) {
-    if (v === 'temp') return tempFlow(u);
+    if (v === 'temp') return tempPassword(u);
     if (v !== 'release') return null;
     return kit.api('POST', 'MkiPasswordPolicy/Release', { UserIds: [u.Id] }, false).then(function () {
       kit.logAction('Request cancelled for ' + u.Name);
@@ -2493,18 +2499,46 @@ function releaseOne(u) {
     }, function () { kit.toast('Cancelling the request for ' + u.Name + ' did not go through. The list shows the current state.', { bad: true }); return refresh(); });
   });
 }
-function tempPassword(u) {
-  var nopw = u.PasswordStatus === 'none';
-  return kit.confirm({ title: 'Temporary password for ' + u.Name + '?', ok: 'Create temporary password', okIcon: 'key', danger: !nopw, icon: 'key', tone: 'warn',
-    body: (nopw ? 'This gives the account a password, which unlocks it. ' : '') + 'The plugin creates a random password, shows it to you once and signs ' + u.Name + ' out on every device. ' + u.Name + ' signs in with it and must then choose their own password.' + (nopw ? '' : ' Their current password stops working.') })
-    .then(function (ok) { return ok ? tempFlow(u) : null; });
+/* one ticked-by-default option in the temporary password dialog */
+function tempOpt(title, desc) {
+  var lab = el('label', 'pw-dlg-opt'), cb = el('input', 'mk-check'), t = el('span', 'pw-dlg-opt__text');
+  cb.type = 'checkbox'; cb.checked = true;
+  t.appendChild(el('b', null, title)); t.appendChild(el('small', null, desc));
+  lab.appendChild(cb); lab.appendChild(t);
+  return { node: lab, checked: function () { return cb.checked; } };
 }
-function tempFlow(u) {
-  return kit.api('POST', 'MkiPasswordPolicy/TemporaryPassword', { UserIds: [u.Id] }).then(function (r) {
+function failedText(u) {
+  var n = +u.FailedSignIns || 0, lim = u.SignInLimit;
+  return 'Now: ' + kit.plural(n, 'failed sign-in') + (lim > 0 ? ' of ' + lim + ' allowed' : '') + '. Back to 0 means a few typos with the temporary password cannot lock the account again right away.'
+    + (lim > 0 ? '' : ' This account has no lockout limit in Jellyfin.');
+}
+function tempPassword(u) {
+  var nopw = u.PasswordStatus === 'none', box = el('div', 'pw-dlgbody');
+  box.appendChild(el('p', null, (nopw ? 'This gives the account a password, which unlocks it. ' : '') + 'The plugin creates a random password, shows it to you once and signs ' + u.Name + ' out on every device. ' + u.Name + ' signs in with it and must then choose their own password.' + (nopw ? '' : ' Their current password stops working.')));
+  var opts = el('div', 'pw-dlg-opts');
+  var reset = tempOpt('Reset failed sign-in attempts', failedText(u));
+  var enable = tempOpt('Enable the account', u.IsDisabled
+    ? '\u201cDisable this user\u201d is on in Jellyfin, for example after too many failed sign-ins. This switches it off, so ' + u.Name + ' can sign in with the temporary password.'
+    : 'The account is enabled already: nothing changes.');
+  opts.appendChild(reset.node); opts.appendChild(enable.node); box.appendChild(opts);
+  return kit.confirm({ title: 'Temporary password for ' + u.Name + '?', node: box, ok: 'Create temporary password', okIcon: 'key', danger: !nopw, icon: 'key', tone: 'warn' })
+    .then(function (ok) { return ok ? tempFlow(u, { ResetFailedSignIns: reset.checked(), EnableAccount: enable.checked() }) : null; });
+}
+function unlockText(u, r, o) {
+  if (r.UnlockFailed) return { bad: true, text: 'The password is set, but the account could not be ' + (o.EnableAccount ? 'enabled' : 'reset') + '. Check \u201cDisable this user\u201d in Jellyfin\u2019s user settings for ' + u.Name + '.' };
+  var bits = [];
+  if (r.AccountEnabled && u.IsDisabled) bits.push('enabled again');
+  if (r.FailedSignInsReset && +u.FailedSignIns > 0) bits.push('its failed sign-ins are back to 0');
+  if (!r.AccountEnabled && u.IsDisabled) return { bad: true, text: u.Name + ' stays disabled in Jellyfin, as you chose: the temporary password works only once you enable the account.' };
+  return bits.length ? { text: 'The account is ' + bits.join(' and ') + '.' } : null;
+}
+function tempFlow(u, o) {
+  o = o || {};
+  return kit.api('POST', 'MkiPasswordPolicy/TemporaryPassword', { UserIds: [u.Id], ResetFailedSignIns: !!o.ResetFailedSignIns, EnableAccount: !!o.EnableAccount }).then(function (r) {
     kit.logAction('Temporary password for ' + u.Name);
     var shown = refresh();
     if (!r || !r.Password) { kit.toast('The server did not return a password. Check the row of ' + u.Name + ' and create another one if needed.', { bad: true }); return shown; }
-    return revealPassword(u, r.Password, r.ChangeUrl || linkUrl()).then(function (v) {
+    return revealPassword(u, r.Password, r.ChangeUrl || linkUrl(), unlockText(u, r, o)).then(function (v) {
       /* the page was left before or while the window showed it: the password is set, but maybe nobody has it */
       if (v !== 'done') kit.toast('The temporary password for ' + u.Name + ' is set, but its window closed because the page was left. If you did not copy it, nobody knows it: create another one from the row of ' + u.Name + '.', { bad: true, sticky: true, icon: 'key_off' });
       return shown;
@@ -2522,7 +2556,7 @@ function copyIn(b, text, what) {
   });
 }
 /* shown once; Esc and the backdrop cannot close it, only "Done, I have copied it" */
-function revealPassword(u, pw, url) {
+function revealPassword(u, pw, url, unlock) {
   var msg = 'Hi ' + u.Name + '! Your temporary Jellyfin password is: ' + pw + '\nSign in with it in any Jellyfin app or at ' + url + ' and choose your own password right away.';
   var box = el('div', 'pw-dlgbody');
   box.appendChild(el('p', null, 'Shown only now: neither the plugin nor Jellyfin can show it again. ' + u.Name + ' signs in with it (on a TV, or on the phone or computer at the link) and is then asked for their own password; on a TV they set it at the link.'));
@@ -2531,6 +2565,7 @@ function revealPassword(u, pw, url) {
   b1.addEventListener('click', function () { copyIn(b1, pw, 'Password'); });
   b2.addEventListener('click', function () { copyIn(b2, msg, 'Message with password'); });
   row.appendChild(b1); row.appendChild(b2); box.appendChild(row);
+  if (unlock) box.appendChild(el('p', unlock.bad ? 'pw-small pw-dlg-warn' : 'pw-small', unlock.text));
   box.appendChild(el('p', 'pw-small', 'This window stays open until you confirm that you have copied the password.'));
   return kit.dialog({ title: 'Temporary password for ' + u.Name, node: box, icon: 'key', tone: 'accent', locked: true,
     buttons: [{ value: 'done', text: 'Done, I have copied it', kind: 'primary', icon: 'check' }],

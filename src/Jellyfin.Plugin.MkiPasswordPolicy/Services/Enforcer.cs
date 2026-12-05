@@ -151,6 +151,52 @@ public class Enforcer
 		return password;
 	}
 
+	// After a temporary password: undo Jellyfin's lockout, but only the parts the administrator ticked. Runs after the
+	// password is set and the user must replace it, so a re-enabled account can do nothing but set its own password.
+	// Reads the user fresh after the password change, so the new password hash is never overwritten with an old copy.
+	// A failure is reported, never thrown: the password is already set and must still reach the administrator.
+	public async Task<UnlockResult> UnlockAfterTemporaryPassword(Guid userId, bool resetFailedSignIns, bool enableAccount)
+	{
+		var result = new UnlockResult();
+		if (!resetFailedSignIns && !enableAccount)
+		{
+			return result;
+		}
+		try
+		{
+			var user = _users.GetUserById(userId);
+			if (user == null)
+			{
+				result.UnlockFailed = true;
+				return result;
+			}
+			bool reset = resetFailedSignIns && user.InvalidLoginAttemptCount != 0;
+			bool enable = enableAccount && user.HasPermission(PermissionKind.IsDisabled);
+			if (reset)
+			{
+				user.InvalidLoginAttemptCount = 0;
+			}
+			if (enable)
+			{
+				user.SetPermission(PermissionKind.IsDisabled, false);
+			}
+			if (reset || enable)
+			{
+				// Not UpdatePolicyAsync: Jellyfin's policy copy leaves out some permissions (lyric management) and would reset them.
+				await _users.UpdateUserAsync(user).ConfigureAwait(false);
+				_logger.LogInformation("{User}: {Changes} with the temporary password", user.Username, reset && enable ? "failed sign-ins reset and account enabled" : reset ? "failed sign-ins reset" : "account enabled");
+			}
+			result.FailedSignInsReset = resetFailedSignIns;
+			result.AccountEnabled = enableAccount;
+		}
+		catch (Exception ex)
+		{
+			_logger.LogWarning(ex, "Could not unlock the account after a temporary password");
+			result.UnlockFailed = true;
+		}
+		return result;
+	}
+
 	// Applies EnforceNoPassword to everyone. Does nothing while the plugin is switched off.
 	public void SweepNoPassword()
 	{
@@ -321,4 +367,14 @@ public class Enforcer
 			}
 		}
 	}
+}
+
+public class UnlockResult
+{
+	// True when the option was ticked and the account is now in that state (already was, or changed now).
+	public bool FailedSignInsReset { get; set; }
+
+	public bool AccountEnabled { get; set; }
+
+	public bool UnlockFailed { get; set; }
 }

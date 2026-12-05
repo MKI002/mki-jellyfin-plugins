@@ -56,6 +56,9 @@ Version 1.0.6.0. Rows marked ✓ were tested end to end on Jellyfin 12.2 (sign-i
 | Locked, no password, has a profile | **Cancel request** | Stays locked (it still has no password). Use a temporary password. | ✓ |
 | Locked, no password, no profile | **Cancel request** | Unlocked, like Jellyfin without the plugin. | ✓ |
 | Any other user | **Temporary password** | Random password meeting their profile, shown to you once with a message to send; all devices signed out; they must replace it at the next sign-in, and may not reuse it. | ✓ |
+| Disabled by Jellyfin after too many wrong passwords | **Temporary password**, both options ticked (default) | The failed sign-in count goes back to 0 and "Disable this user" is switched off, after the password is set and the change is required, so the user can sign in only to choose their own password. | ✓ |
+| Disabled, or with failed sign-ins | **Temporary password**, an option unticked | That part stays as it is: an account left disabled cannot sign in until you enable it; an old count can lock it again after fewer typos. The password window says so. | ✓ |
+| Any user | **Temporary password** from an older, cached settings page | No options are sent, so the count and "Disable this user" are left alone, as before 1.2.0.0. | ✓ |
 | Your own account | **Temporary password** | Not offered and refused by the server. | ✓ |
 | Administrators | **Exempt administrators** on | No profile and no expiry for them; an explicit request still applies. | |
 | Profile | **Password expires after** N days | At the next sign-in after N days they must set a new one. | |
