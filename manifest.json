@@ -205,6 +205,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiPasswordPolicy/logo.png",
     "versions": [
       {
+        "version": "1.2.0.0",
+        "changelog": "When you create a temporary password, the dialog now offers two options, both ticked: reset the failed sign-in attempts to 0, and enable the account again (switch off \"Disable this user\"). This unlocks a user that Jellyfin disabled after too many wrong passwords in one step. Untick either option to leave it as it is. Users that Jellyfin locked out are now marked \"Locked out\" in the user list and shown at the top of the Users tab, with an Unlock button that does all of this and gives you the message to send.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.17.0/mkipasswordpolicy_1.2.0.0.zip",
+        "checksum": "ef4d64d9f6be85da0a30867edaa5db3a",
+        "timestamp": "2026-12-05T10:58:23Z"
+      },
+      {
         "version": "1.1.2.0",
         "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
         "targetAbi": "12.0.0.0",
