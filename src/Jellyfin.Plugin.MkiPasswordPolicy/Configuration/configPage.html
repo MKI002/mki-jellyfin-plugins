@@ -2503,9 +2503,9 @@ function releaseOne(u) {
   });
 }
 /* one ticked-by-default option in the temporary password dialog */
-function tempOpt(title, desc) {
+function tempOpt(title, desc, on) {
   var lab = el('label', 'pw-dlg-opt'), cb = el('input', 'mk-check'), t = el('span', 'pw-dlg-opt__text');
-  cb.type = 'checkbox'; cb.checked = true;
+  cb.type = 'checkbox'; cb.checked = !!on;
   t.appendChild(el('b', null, title)); t.appendChild(el('small', null, desc));
   lab.appendChild(cb); lab.appendChild(t);
   return { node: lab, checked: function () { return cb.checked; } };
@@ -2518,15 +2518,18 @@ function failedText(u) {
 function tempPassword(u) {
   var nopw = u.PasswordStatus === 'none', box = el('div', 'pw-dlgbody');
   box.appendChild(el('p', null, (nopw ? 'This gives the account a password, which unlocks it. ' : '') + 'The plugin creates a random password, shows it to you once and signs ' + u.Name + ' out on every device. ' + u.Name + ' signs in with it and must then choose their own password.' + (nopw ? '' : ' Their current password stops working.')));
-  var opts = el('div', 'pw-dlg-opts');
-  var reset = tempOpt('Reset failed sign-in attempts', failedText(u));
-  var enable = tempOpt('Enable the account', u.IsDisabled
-    ? '\u201cDisable this user\u201d is on in Jellyfin, for example after too many failed sign-ins. This switches it off, so ' + u.Name + ' can sign in with the temporary password.'
-    : 'The account is enabled already: nothing changes.');
-  opts.appendChild(reset.node); opts.appendChild(enable.node); box.appendChild(opts);
-  var out = lockedOut(u);
+  var opts = el('div', 'pw-dlg-opts'), out = lockedOut(u), reset = null, enable = null;
+  /* only options that have something to do; both ticked for a lockout, "enable" unticked for an account switched off by hand */
+  if (+u.FailedSignIns > 0) { reset = tempOpt('Reset failed sign-in attempts', failedText(u), true); opts.appendChild(reset.node); }
+  if (u.IsDisabled) {
+    enable = tempOpt('Enable the account', out
+      ? '\u201cDisable this user\u201d is on because of too many failed sign-ins. This switches it off, so ' + u.Name + ' can sign in with the temporary password.'
+      : '\u201cDisable this user\u201d is on in Jellyfin, not because of failed sign-ins: it was probably switched off by hand. Tick this only if ' + u.Name + ' should be able to sign in again.', out);
+    opts.appendChild(enable.node);
+  }
+  if (reset || enable) box.appendChild(opts);
   return kit.confirm({ title: out ? 'Unlock ' + u.Name + ' with a temporary password?' : 'Temporary password for ' + u.Name + '?', node: box, ok: out ? 'Unlock and create password' : 'Create temporary password', okIcon: 'key', danger: !nopw, icon: 'key', tone: 'warn' })
-    .then(function (ok) { return ok ? tempFlow(u, { ResetFailedSignIns: reset.checked(), EnableAccount: enable.checked() }) : null; });
+    .then(function (ok) { return ok ? tempFlow(u, { ResetFailedSignIns: !!reset && reset.checked(), EnableAccount: !!enable && enable.checked() }) : null; });
 }
 function unlockText(u, r, o) {
   if (r.UnlockFailed) return { bad: true, text: 'The password is set, but the account could not be ' + (o.EnableAccount ? 'enabled' : 'reset') + '. Check \u201cDisable this user\u201d in Jellyfin\u2019s user settings for ' + u.Name + '.' };
@@ -2868,7 +2871,7 @@ function renderUsers() {
   var ctx = { me: myId(), c: saved(), now: new Date(), list: kit.read('UserProfiles') || [] };
   data.Users.forEach(function (u) { list.appendChild(buildRow(u, ctx)); });
   var counts = { all: data.Users.length, requests: 0, attention: 0, ok: 0, older: 0, unknown: 0, none: 0, norules: 0 };
-  data.Users.forEach(function (u) { var s = u.PasswordStatus; if (counts[s] !== undefined) counts[s]++; if (u.MustChange) counts.requests++; if (s === 'older' || s === 'unknown' || s === 'none') counts.attention++; });
+  data.Users.forEach(function (u) { var s = u.PasswordStatus; if (counts[s] !== undefined) counts[s]++; if (u.MustChange) counts.requests++; if (s === 'older' || s === 'unknown' || s === 'none' || lockedOut(u)) counts.attention++; });
   FILTERS.forEach(function (f) {
     if (f[0] !== 'all' && f[0] !== filter && !counts[f[0]]) return;
     var b = el('button', 'pw-filter'); b.type = 'button'; b.setAttribute('data-f', f[0]); b.setAttribute('aria-pressed', String(!onlyId && filter === f[0]));

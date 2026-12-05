@@ -170,6 +170,13 @@ public class Enforcer
 				result.UnlockFailed = true;
 				return result;
 			}
+			// Never enable an account whose forced password change is not in force (for example when it could not be saved).
+			if (enableAccount && !_store.SessionsBlocked(userId))
+			{
+				_logger.LogWarning("Not enabling {User}: the required password change is not in force", user.Username);
+				result.UnlockFailed = true;
+				return result;
+			}
 			bool reset = resetFailedSignIns && user.InvalidLoginAttemptCount != 0;
 			bool enable = enableAccount && user.HasPermission(PermissionKind.IsDisabled);
 			if (reset)
