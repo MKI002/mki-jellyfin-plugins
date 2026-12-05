@@ -87,7 +87,8 @@
     if (b.ResetFailedSignIns) u.failed = 0;
     u.nopw = false; u.verified = null; u.changed = 0; u.must = { reason: 'temporary', notice: 0, since: Date.now() };
     var words = ['Amber', 'Comet', 'Falcon', 'Harbor', 'Maple', 'Orbit', 'Pebble', 'Tundra'];
-    var pw = words[Math.floor(Math.random() * 8)] + '-' + words[Math.floor(Math.random() * 8)].toLowerCase() + '-' + (100 + Math.floor(Math.random() * 900));
+    var rnd = function (n) { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] % n; };
+    var pw = words[rnd(8)] + '-' + words[rnd(8)].toLowerCase() + '-' + (100 + rnd(900));
     return { Password: pw, ChangeUrl: CHANGE_URL, FailedSignInsReset: !!b.ResetFailedSignIns, AccountEnabled: !!b.EnableAccount, UnlockFailed: false };
   });
 
