@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "Authentication",
   "targetAbi": "12.0.0.0",
-  "version": "1.1.2.0",
-  "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept."
+  "version": "1.2.0.0",
+  "changelog": "When you create a temporary password, the dialog now offers two options, both ticked: reset the failed sign-in attempts to 0, and enable the account again (switch off \"Disable this user\"). This unlocks a user that Jellyfin disabled after too many wrong passwords in one step. Untick either option to leave it as it is. Users that Jellyfin locked out are now marked \"Locked out\" in the user list and shown at the top of the Users tab, with an Unlock button that does all of this and gives you the message to send."
 }

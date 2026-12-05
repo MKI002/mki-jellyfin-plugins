@@ -220,6 +220,9 @@ public class PasswordPolicyController : ControllerBase
 				Name = u.Username,
 				IsAdmin = Enforcer.IsAdmin(u),
 				IsDisabled = u.HasPermission(PermissionKind.IsDisabled),
+				// Jellyfin's failed sign-in count and its limit ("Failed login tries before user is locked out"; null = no limit).
+				FailedSignIns = u.InvalidLoginAttemptCount,
+				SignInLimit = u.LoginAttemptsBeforeLockout,
 				IsExempt = Enforcer.IsExempt(u),
 				Profile = Policy.AssignedProfile(u.Id, c),
 				EffectiveProfile = Enforcer.IsExempt(u) ? "none" : Policy.EffectiveProfile(u.Id, c),
@@ -274,7 +277,16 @@ public class PasswordPolicyController : ControllerBase
 		}
 		string password = await _enforcer.SetTemporaryPassword(user).ConfigureAwait(false);
 		_logger.LogInformation("Temporary password set for {User}", user.Username);
-		return new JsonResult(new { Password = password, ChangeUrl = Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty) });
+		// Only what the administrator ticked; an older page that sends neither option changes nothing else.
+		var unlock = await _enforcer.UnlockAfterTemporaryPassword(id, request.ResetFailedSignIns == true, request.EnableAccount == true).ConfigureAwait(false);
+		return new JsonResult(new
+		{
+			Password = password,
+			ChangeUrl = Links.ChangeUrl(Request, Request.PathBase.Value ?? string.Empty),
+			unlock.FailedSignInsReset,
+			unlock.AccountEnabled,
+			unlock.UnlockFailed
+		});
 	}
 
 	[HttpPost("Release")]
@@ -421,6 +433,12 @@ public class RequireRequest
 
 	// Days the users keep access, with reminders, before they are signed out. Null = the saved setting.
 	public int? NoticeDays { get; set; }
+
+	// Temporary password only: set Jellyfin's count of failed sign-ins back to 0. Null or false = leave it.
+	public bool? ResetFailedSignIns { get; set; }
+
+	// Temporary password only: switch off "Disable this user". Null or false = leave it.
+	public bool? EnableAccount { get; set; }
 }
 
 public class ValidateRequest

@@ -28,8 +28,8 @@
     { Id: '5e7a9c1b-3d5f-4e6a-8b0c-2d4f6a8c0e1b', Name: 'Jordan', verified: 'basic', changed: 210, must: { reason: 'admin', notice: 5 }, reminded: ['Android TV', 'Jellyfin Web'] },
     { Id: KIDS, Name: 'Kids TV', nopw: true },
     { Id: '9a1c3e5b-7d9f-4b2a-8c4e-6f8a0b2d4c6e', Name: 'Robin', changed: 400 },
-    { Id: '3f5b7d9a-1e3c-4d6f-a8b0-c2e4f6a8b0d2', Name: 'Sam', verified: 'basic', changed: 95 },
-    { Id: '8e0a2c4d-6f8b-4a1c-9e3d-5b7f9a1c3e5d', Name: 'Guest', disabled: true, changed: 600 }
+    { Id: '3f5b7d9a-1e3c-4d6f-a8b0-c2e4f6a8b0d2', Name: 'Sam', verified: 'basic', failed: 1, changed: 95 },
+    { Id: '8e0a2c4d-6f8b-4a1c-9e3d-5b7f9a1c3e5d', Name: 'Guest', disabled: true, failed: 3, changed: 600 }
   ];
 
   function assigned(u, c) {
@@ -50,7 +50,7 @@
     var rules = rulesOf(eff, c), v = u.verified ? PRESETS[u.verified] : null;
     var status = u.nopw ? 'none' : !rules ? 'norules' : !v ? 'unknown' : covers(v, rules) ? 'ok' : 'older';
     return {
-      Id: u.Id, Name: u.Name, IsAdmin: !!u.IsAdmin, IsDisabled: !!u.disabled, IsExempt: exempt, Profile: a, EffectiveProfile: eff,
+      Id: u.Id, Name: u.Name, IsAdmin: !!u.IsAdmin, IsDisabled: !!u.disabled, FailedSignIns: u.failed || 0, SignInLimit: u.IsAdmin ? 5 : 3, IsExempt: exempt, Profile: a, EffectiveProfile: eff,
       MustChange: !!u.must, Reason: u.must ? u.must.reason : null,
       Deadline: u.must && u.must.notice ? new Date(u.must.since + u.must.notice * DAY).toISOString() : null,
       RemindedOn: u.must ? (u.reminded || []) : [], LastChangedUtc: u.changed != null ? ago(u.changed) : null,
@@ -82,10 +82,14 @@
   MkiDemo.route('POST', /^MkiPasswordPolicy\/TemporaryPassword$/, function (r) {
     var u = find(r.body && r.body.UserIds)[0];
     if (!u || u.Id === ADMIN) throw MkiDemo.fail(400);
+    var b = r.body || {};
+    if (b.EnableAccount) u.disabled = false;
+    if (b.ResetFailedSignIns) u.failed = 0;
     u.nopw = false; u.verified = null; u.changed = 0; u.must = { reason: 'temporary', notice: 0, since: Date.now() };
     var words = ['Amber', 'Comet', 'Falcon', 'Harbor', 'Maple', 'Orbit', 'Pebble', 'Tundra'];
-    var pw = words[Math.floor(Math.random() * 8)] + '-' + words[Math.floor(Math.random() * 8)].toLowerCase() + '-' + (100 + Math.floor(Math.random() * 900));
-    return { Password: pw, ChangeUrl: CHANGE_URL };
+    var rnd = function (n) { var a = new Uint32Array(1); window.crypto.getRandomValues(a); return a[0] % n; };
+    var pw = words[rnd(8)] + '-' + words[rnd(8)].toLowerCase() + '-' + (100 + rnd(900));
+    return { Password: pw, ChangeUrl: CHANGE_URL, FailedSignInsReset: !!b.ResetFailedSignIns, AccountEnabled: !!b.EnableAccount, UnlockFailed: false };
   });
 
   /* the shared checker the settings page loads for "Try a password" */
