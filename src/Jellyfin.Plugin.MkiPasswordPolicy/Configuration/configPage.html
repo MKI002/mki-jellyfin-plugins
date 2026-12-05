@@ -801,6 +801,7 @@
 #MkiPwConfigPage .pw-dlg-opt__text small { font-size: .82rem; line-height: 1.45; color: var(--mk-dim); }
 #MkiPwConfigPage .pw-dlg-opt:focus-within { border-color: var(--mk-on); }
 #MkiPwConfigPage .pw-dlg-warn { color: var(--mk-warn); }
+#MkiPwConfigPage .mk-badge.pw-badge--out { color: var(--mk-bad); border-color: rgba(var(--mk-bad-rgb), .5); background: rgba(var(--mk-bad-rgb), .1); }
 
 /* what users see */
 #MkiPwConfigPage .pw-see { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
@@ -2241,6 +2242,8 @@ function findUser(d, id) { var n = Rules.norm(id); return d ? d.Users.filter(fun
 function userName(id) { var u = findUser(data, id); return u ? u.Name : 'an unknown user'; }
 function hasRules(u) { return !!(data && Rules.rulesFor(u, saved(), data.Presets)); }
 function isLocked(u) { return u.PasswordStatus === 'none' && !!u.MustChange; }
+/* Jellyfin itself disabled the account: "Disable this user" is on and the failed sign-ins reached the account's limit */
+function lockedOut(u) { return !!u.IsDisabled && +u.SignInLimit > 0 && +u.FailedSignIns >= +u.SignInLimit; }
 function noticeSaved() { return Rules.noticeDays(saved().NoticeDays); }
 function ruleText(r) {
   if (!r) return 'No checks';
@@ -2509,7 +2512,7 @@ function tempOpt(title, desc) {
 }
 function failedText(u) {
   var n = +u.FailedSignIns || 0, lim = u.SignInLimit;
-  return 'Now: ' + kit.plural(n, 'failed sign-in') + (lim > 0 ? ' of ' + lim + ' allowed' : '') + '. Back to 0 means a few typos with the temporary password cannot lock the account again right away.'
+  return 'Now: ' + kit.plural(n, 'failed sign-in') + (lim > 0 ? ', Jellyfin locks the account at ' + lim : '') + '. Back to 0 means a few typos with the temporary password cannot lock the account again right away.'
     + (lim > 0 ? '' : ' This account has no lockout limit in Jellyfin.');
 }
 function tempPassword(u) {
@@ -2521,7 +2524,8 @@ function tempPassword(u) {
     ? '\u201cDisable this user\u201d is on in Jellyfin, for example after too many failed sign-ins. This switches it off, so ' + u.Name + ' can sign in with the temporary password.'
     : 'The account is enabled already: nothing changes.');
   opts.appendChild(reset.node); opts.appendChild(enable.node); box.appendChild(opts);
-  return kit.confirm({ title: 'Temporary password for ' + u.Name + '?', node: box, ok: 'Create temporary password', okIcon: 'key', danger: !nopw, icon: 'key', tone: 'warn' })
+  var out = lockedOut(u);
+  return kit.confirm({ title: out ? 'Unlock ' + u.Name + ' with a temporary password?' : 'Temporary password for ' + u.Name + '?', node: box, ok: out ? 'Unlock and create password' : 'Create temporary password', okIcon: 'key', danger: !nopw, icon: 'key', tone: 'warn' })
     .then(function (ok) { return ok ? tempFlow(u, { ResetFailedSignIns: reset.checked(), EnableAccount: enable.checked() }) : null; });
 }
 function unlockText(u, r, o) {
@@ -2538,7 +2542,7 @@ function tempFlow(u, o) {
     kit.logAction('Temporary password for ' + u.Name);
     var shown = refresh();
     if (!r || !r.Password) { kit.toast('The server did not return a password. Check the row of ' + u.Name + ' and create another one if needed.', { bad: true }); return shown; }
-    return revealPassword(u, r.Password, r.ChangeUrl || linkUrl(), unlockText(u, r, o)).then(function (v) {
+    return revealPassword(u, r.Password, r.ChangeUrl || linkUrl(), unlockText(u, r, o), u.IsDisabled && r.AccountEnabled && !r.UnlockFailed).then(function (v) {
       /* the page was left before or while the window showed it: the password is set, but maybe nobody has it */
       if (v !== 'done') kit.toast('The temporary password for ' + u.Name + ' is set, but its window closed because the page was left. If you did not copy it, nobody knows it: create another one from the row of ' + u.Name + '.', { bad: true, sticky: true, icon: 'key_off' });
       return shown;
@@ -2556,8 +2560,8 @@ function copyIn(b, text, what) {
   });
 }
 /* shown once; Esc and the backdrop cannot close it, only "Done, I have copied it" */
-function revealPassword(u, pw, url, unlock) {
-  var msg = 'Hi ' + u.Name + '! Your temporary Jellyfin password is: ' + pw + '\nSign in with it in any Jellyfin app or at ' + url + ' and choose your own password right away.';
+function revealPassword(u, pw, url, unlock, unlocked) {
+  var msg = 'Hi ' + u.Name + '! ' + (unlocked ? 'Your Jellyfin account is unlocked again. ' : '') + 'Your temporary Jellyfin password is: ' + pw + '\nSign in with it in any Jellyfin app or at ' + url + ' and choose your own password right away.';
   var box = el('div', 'pw-dlgbody');
   box.appendChild(el('p', null, 'Shown only now: neither the plugin nor Jellyfin can show it again. ' + u.Name + ' signs in with it (on a TV, or on the phone or computer at the link) and is then asked for their own password; on a TV they set it at the link.'));
   var sec = el('div', 'mk-secret', pw); sec.setAttribute('aria-label', 'Temporary password'); box.appendChild(sec);
@@ -2725,6 +2729,8 @@ function renderDeck() {
     bits.push(u.Name + ' keeps access until ' + dTime(d) + ', then is signed out until a new password is set' + (u.RemindedOn && u.RemindedOn.length ? ' (reminded on ' + u.RemindedOn.join(' and ') + '). ' : '. '));
   });
   if (nt.length > 2) bits.push((nt.length - 2) + ' more with time left. ');
+  var out = U.filter(lockedOut);
+  if (out.length) bits.push(names(out) + (out.length === 1 ? ' is' : ' are') + ' locked out by Jellyfin after too many wrong passwords: unlock with a temporary password from the list. ');
   if (lk.length) bits.push(names(lk) + (lk.length === 1 ? ' stays' : ' stay') + ' locked until you give ' + (lk.length === 1 ? 'it' : 'each of them') + ' a temporary password. ');
   if (pd) bits.push(kit.plural(pd, 'user') + ' cannot sign in until they set a new password. ');
   var open = U.filter(function (u) { return u.PasswordStatus === 'none' && !u.MustChange && !hasRules(u); });
@@ -2742,12 +2748,20 @@ function renderAttention() {
   if (!data) { box.hidden = true; return; }
   var me = myId(), items = [];
   var c = saved();
-  data.Users.forEach(function (u) { if (Rules.lockedWith(u, c, data.Presets)) items.push({ u: u, bad: true }); });
+  data.Users.forEach(function (u) { if (lockedOut(u) && Rules.norm(u.Id) !== me) items.push({ u: u, bad: true, out: true }); });
+  data.Users.forEach(function (u) { if (Rules.lockedWith(u, c, data.Presets) && !lockedOut(u)) items.push({ u: u, bad: true }); });
   data.Users.forEach(function (u) { if (u.PasswordStatus === 'none' && !Rules.lockedWith(u, c, data.Presets)) items.push({ u: u, bad: false }); });
   items.slice(0, 4).forEach(function (x) {
     var u = x.u, id = Rules.norm(u.Id), mine = id === me, row = el('div', 'pw-attn__item' + (x.bad ? ' pw-attn__item--bad' : ''));
-    row.appendChild(ic(x.bad ? 'lock' : 'lock_open'));
+    row.appendChild(ic(x.out ? 'person_off' : x.bad ? 'lock' : 'lock_open'));
     var t = el('span', 'pw-attn__text');
+    if (x.out) {
+      fill(t, [el('b', null, u.Name), ' is locked out by Jellyfin after ' + kit.plural(+u.FailedSignIns, 'wrong password') + ' (\u201cDisable this user\u201d is on). One step unlocks it: a temporary password with a message to send, the account enabled and the failed sign-ins back to 0.']);
+      row.appendChild(t);
+      var ub = kit.btn('Unlock with temporary password', 'mk-btn--sm mk-btn--danger-soft', 'lock_open'); ub.setAttribute('data-act', 'temp'); ub.setAttribute('data-user', id); ub.setAttribute('aria-label', 'Unlock ' + u.Name + ' with a temporary password'); row.appendChild(ub);
+      box.appendChild(row);
+      return;
+    }
     fill(t, [el('b', null, u.Name), x.bad ? ' is locked: the account has no password. ' + (mine ? 'It is your own account: set a password in your Jellyfin profile.' : 'Give it a temporary password to unlock it; the user then chooses their own.')
       : ' has no password: anyone who knows the name can sign in. ' + (mine ? 'It is your own account: set a password in your Jellyfin profile.' : 'Give it a temporary password. A profile would lock it until it has one.')]);
     row.appendChild(t);
@@ -2755,8 +2769,8 @@ function renderAttention() {
     box.appendChild(row);
   });
   if (items.length > 4) {
-    var more = el('p', 'pw-attn__more'); var sb = el('button', 'pw-linkbtn', 'Show all ' + items.length); sb.type = 'button'; sb.setAttribute('data-filter', 'none');
-    fill(more, [(items.length - 4) + ' more accounts without a password. ', sb]); box.appendChild(more);
+    var more = el('p', 'pw-attn__more'); var sb = el('button', 'pw-linkbtn', 'Show all ' + items.length); sb.type = 'button'; sb.setAttribute('data-filter', 'attention');
+    fill(more, [(items.length - 4) + ' more accounts that need you. ', sb]); box.appendChild(more);
   }
   box.hidden = !items.length;
 }
@@ -2775,7 +2789,7 @@ function matches(u) {
   if (onlyId) return Rules.norm(u.Id) === onlyId;
   if (query && String(u.Name).toLowerCase().indexOf(query) < 0) return false;
   var st = u.PasswordStatus;
-  return filter === 'all' || (filter === 'requests' && u.MustChange) || (filter === 'attention' && (st === 'older' || st === 'unknown' || st === 'none')) || filter === st;
+  return filter === 'all' || (filter === 'requests' && u.MustChange) || (filter === 'attention' && (st === 'older' || st === 'unknown' || st === 'none' || lockedOut(u))) || filter === st;
 }
 function buildRow(u, ctx) {
   var id = Rules.norm(u.Id), me = id === ctx.me, st = u.PasswordStatus, S = STATUS[st] || STATUS.unknown, c = ctx.c;
@@ -2787,7 +2801,8 @@ function buildRow(u, ctx) {
   var badge = function (t, title, cls) { var s = el('span', 'mk-badge' + (cls ? ' ' + cls : ''), t); s.title = title; bx.appendChild(s); };
   if (u.IsAdmin) badge('Admin', 'Administrator account');
   if (me) badge('You', 'Your own account: never included in requests for several users, and no temporary password', 'pw-badge--you');
-  if (u.IsDisabled) badge('Disabled', 'Disabled in Jellyfin. Rules and requests still apply and take effect once the account is enabled again.');
+  if (lockedOut(u)) badge('Locked out', 'Jellyfin disabled this account after ' + kit.plural(+u.FailedSignIns, 'wrong password') + '. A temporary password can unlock it in one step.', 'pw-badge--out');
+  else if (u.IsDisabled) badge('Disabled', 'Disabled in Jellyfin. Rules and requests still apply and take effect once the account is enabled again.');
   if (u.IsExempt) badge('Exempt', 'Administrators are exempt under More settings: no profile and no expiry. An explicit request for a new password still applies.');
   wt.appendChild(bx); who.appendChild(wt); row.appendChild(who);
   /* profile: the value on screen (what is saved or about to be) */
@@ -2834,7 +2849,7 @@ function buildRow(u, ctx) {
   var add = function (label, icon, cls, name) { var b = kit.btn(label, 'mk-btn--sm' + (cls ? ' ' + cls : ''), icon); b.setAttribute('data-act', name); b.setAttribute('aria-label', label + ' for ' + u.Name); ac.appendChild(b); };
   if (u.MustChange) add('Cancel request', 'undo', '', 'release');
   else if (st !== 'none') add('Require new password', 'password', '', 'require');
-  if (!me) add('Temporary password', 'key', isLocked(u) ? 'mk-btn--danger-soft' : 'mk-btn--ghost', 'temp');
+  if (!me) { if (lockedOut(u)) add('Unlock', 'lock_open', 'mk-btn--danger-soft', 'temp'); else add('Temporary password', 'key', isLocked(u) ? 'mk-btn--danger-soft' : 'mk-btn--ghost', 'temp'); }
   row.appendChild(ac);
   row.hidden = !matches(u);
   return row;
