@@ -87,7 +87,7 @@ public class SeerrBridgeController : ControllerBase
 
 	[HttpGet("search")]
 	[Authorize]
-	public async Task<ActionResult> Search([FromQuery] string? q, CancellationToken ct)
+	public async Task<ActionResult> Search([FromQuery] string? q, [FromQuery] bool all, CancellationToken ct)
 	{
 		PluginConfiguration c = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 		if (!c.Enabled || !c.EnableSearch || string.IsNullOrWhiteSpace(q))
@@ -98,13 +98,15 @@ public class SeerrBridgeController : ControllerBase
 			});
 		}
 		IEnumerable<SeerrResult> source = await _seerr.SearchAsync(q, ct).ConfigureAwait(continueOnCapturedContext: false);
-		if (c.HideAvailable)
+		// "all" is for tiles already on screen: they need to hear that their title has arrived, which is exactly when
+		// it would be left out here.
+		if (!all)
 		{
-			source = source.Where((SeerrResult t) => t.Status != "available");
+			source = source.Where((SeerrResult t) => !c.HideAvailable || t.Status != "available").Take(Math.Clamp(c.SearchLimit, 1, 40));
 		}
 		return (ActionResult)new JsonResult((object)new
 		{
-			items = (from t in source.Take(Math.Clamp(c.SearchLimit, 1, 40))
+			items = (from t in source
 				select new
 				{
 					tmdbId = t.TmdbId,
