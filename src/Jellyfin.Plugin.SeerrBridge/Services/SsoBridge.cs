@@ -5,6 +5,7 @@ using System.IO;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Extensions.Json;
@@ -27,6 +28,14 @@ public class SsoBridge : IStartupFilter
 	// A sign-in body is a few hundred bytes. Bigger ones are left to Jellyfin unread.
 	private const int MaxBody = 16 * 1024;
 
+	// Marks a one-time pass, so it is still recognised once it is used up, expired or forgotten after a restart.
+	private const string PassPrefix = "seerrbridge-pass-";
+
+	private const int PassBytes = 24;
+
+	// With or without a base URL in front: this runs before Jellyfin strips it.
+	private static readonly Regex SignInPath = new Regex("/Users/AuthenticateByName/?$", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.Compiled);
+
 	private static readonly ConcurrentDictionary<string, Ticket> Tickets = new ConcurrentDictionary<string, Ticket>(StringComparer.Ordinal);
 
 	private readonly IServiceProvider _services;
@@ -42,9 +51,14 @@ public class SsoBridge : IStartupFilter
 	public static string Issue(Guid userId, string user)
 	{
 		Prune();
-		string text = Convert.ToHexString(RandomNumberGenerator.GetBytes(24));
+		string text = PassPrefix + Convert.ToHexString(RandomNumberGenerator.GetBytes(PassBytes));
 		Tickets[text] = new Ticket(userId, user, DateTime.UtcNow.AddMinutes(1.0));
 		return text;
+	}
+
+	private static bool IsPass(string? key)
+	{
+		return key != null && key.Length == PassPrefix.Length + PassBytes * 2 && key.StartsWith(PassPrefix, StringComparison.Ordinal);
 	}
 
 	private static void Prune()
@@ -105,8 +119,7 @@ public class SsoBridge : IStartupFilter
 	{
 		if ((((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration()).EnableSso)
 		{
-			PathString path = context.Request.Path;
-			if (path.StartsWithSegments(("/Users/AuthenticateByName")) && HttpMethods.IsPost(context.Request.Method))
+			if (HttpMethods.IsPost(context.Request.Method) && SignInPath.IsMatch(context.Request.Path.Value ?? string.Empty))
 			{
 				if (context.Request.ContentLength > MaxBody)
 				{
@@ -158,32 +171,56 @@ public class SsoBridge : IStartupFilter
 				{
 					return false;
 				}
-				Ticket ticket = Redeem(key, user);
-				if ((object)ticket == null)
+				if (!IsPass(key))
 				{
 					return false;
 				}
-				try
-				{
-					string text = await ViaQuickConnectAsync(ticket, context).ConfigureAwait(continueOnCapturedContext: false);
-					if (text == null)
-					{
-						return false;
-					}
-					context.Response.StatusCode = 200;
-					context.Response.ContentType = "application/json; charset=utf-8";
-					await HttpResponseWritingExtensions.WriteAsync(context.Response, text, default(CancellationToken)).ConfigureAwait(continueOnCapturedContext: false);
-					LoggerExtensions.LogInformation((ILogger)(object)_logger, "Passed sign-in for {User} to Seerr via one-time pass", new object[1] { ticket.User });
-					return true;
-				}
-				catch (Exception ex3)
-				{
-					LoggerExtensions.LogError((ILogger)(object)_logger, ex3, "Passing on the sign-in failed", Array.Empty<object>());
-					return false;
-				}
+				// From here on the request is answered here, whatever happens. Passed on, Jellyfin would check the one-time
+				// pass as a password and count a failed sign-in, and a few of those disable the account.
+				await AnswerPassAsync(context, key, user).ConfigureAwait(continueOnCapturedContext: false);
+				return true;
 			}
 		}
 		return false;
+	}
+
+	private async Task AnswerPassAsync(HttpContext context, string key, string? user)
+	{
+		try
+		{
+			string text = null;
+			Ticket ticket = Redeem(key, user);
+			if ((object)ticket == null)
+			{
+				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Refused a one-time pass for Seerr: expired, already used or issued for another account", Array.Empty<object>());
+			}
+			else
+			{
+				try
+				{
+					text = await ViaQuickConnectAsync(ticket, context).ConfigureAwait(continueOnCapturedContext: false);
+				}
+				catch (Exception ex)
+				{
+					// For example the user is at their session limit.
+					LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Could not pass on the sign-in for {User} to Seerr: {Reason}", new object[2] { ticket.User, ex.Message });
+				}
+			}
+			if (text == null)
+			{
+				// 401 and nothing else: on any other error Seerr sends the same sign-in a second time.
+				context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+				return;
+			}
+			context.Response.StatusCode = 200;
+			context.Response.ContentType = "application/json; charset=utf-8";
+			await HttpResponseWritingExtensions.WriteAsync(context.Response, text, default(CancellationToken)).ConfigureAwait(continueOnCapturedContext: false);
+			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Passed sign-in for {User} to Seerr via one-time pass", new object[1] { ticket.User });
+		}
+		catch (Exception ex2)
+		{
+			LoggerExtensions.LogError((ILogger)(object)_logger, ex2, "Answering Seerr's sign-in failed", Array.Empty<object>());
+		}
 	}
 
 	private async Task<string?> ViaQuickConnectAsync(Ticket ticket, HttpContext context)

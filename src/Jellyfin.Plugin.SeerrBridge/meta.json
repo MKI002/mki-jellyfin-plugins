@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.6.0.0",
-  "changelog": "Requests turn to available sooner: when Jellyfin adds a movie or an episode, the plugin starts Seerr's Recently Added scan right away instead of waiting for the next scheduled one (can be turned off on the Connection tab). Search results show \"Importing …\" after a download has finished and until the title is in the library, and their status now updates while the search page is open."
+  "version": "1.6.1.0",
+  "changelog": "When the automatic sign-in to Seerr fails, for example at the user's session limit, it no longer counts as a wrong password in Jellyfin. Until now a few of those could lock the account. The automatic sign-in now also works when Jellyfin runs under a base URL. Requests turn to available sooner: when Jellyfin adds a movie or an episode, the plugin starts Seerr's Recently Added scan right away instead of waiting for the next scheduled one (can be turned off on the Connection tab). Search results show \"Importing …\" after a download has finished and until the title is in the library, and their status now updates while the search page is open."
 }
