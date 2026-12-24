@@ -7,7 +7,7 @@
   MkiDemo.plugin(ID, {
     Enabled: true, PublicUrl: (https ? 'https' : 'http') + '://requests.' + host, ServerUrl: 'http://seerr:5055',
     ApiKey: 'demo.key.not-real', Label: 'Requests', ShowInHeader: true, ShowInDrawer: true, EnableSearch: true,
-    SearchLimit: 8, HideAvailable: true, AllowRequests: true, MapUsers: true, Language: 'en',
+    SearchLimit: 8, HideAvailable: true, AllowRequests: true, MapUsers: true, Language: 'en', ScanOnImport: true,
     LegacyAuthHeader: true, EnableSso: true, CookieDomain: ''
   });
 
@@ -17,6 +17,7 @@
     { title: 'Lighthouse at the End of the Map', mediaType: 'movie', year: '2019', rating: 6.9, status: 'new' },
     { title: 'Lights over Harbor Bay', mediaType: 'tv', year: '2025', rating: 7.2, status: 'requested' },
     { title: 'Light Years Apart', mediaType: 'movie', year: '2023', rating: 7.4, status: 'processing' },
+    { title: 'Lightning Harvest', mediaType: 'movie', year: '2025', rating: 7.6, status: 'importing' },
     { title: 'Northbound Express', mediaType: 'movie', year: '2022', rating: 7.0, status: 'available' },
     { title: 'North of Nowhere', mediaType: 'tv', year: '2020', rating: 8.4, status: 'new' },
     { title: 'Paper Moon Harbor', mediaType: 'movie', year: '2018', rating: 6.6, status: 'new' },

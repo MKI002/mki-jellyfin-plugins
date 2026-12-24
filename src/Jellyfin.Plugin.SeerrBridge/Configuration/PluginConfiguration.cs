@@ -30,6 +30,8 @@ public class PluginConfiguration : BasePluginConfiguration
 
 	public string Language { get; set; } = "en";
 
+	public bool ScanOnImport { get; set; } = true;
+
 	public bool LegacyAuthHeader { get; set; } = true;
 
 	public bool EnableSso { get; set; } = true;

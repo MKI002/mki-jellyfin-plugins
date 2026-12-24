@@ -18,10 +18,11 @@
   var cfg = null;
   var observer = null;
   var searchTimer = null;
+  var shownTerm = '';
   var ssoTried = false;
 
   /* UI strings. English only, regardless of the client's language. */
-  var TEXT = { title: "Requests", suggestions: "Available via Seerr", requests: "Request", running: "requesting …", done: "Requested", available: "in your library", requested: "already requested", processing: "being fetched", partial: "partially available", error: "Did not work", open: "Open in Seerr", frameEmpty: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:" };
+  var TEXT = { title: "Requests", suggestions: "Available via Seerr", requests: "Request", running: "requesting …", done: "Requested", available: "in your library", requested: "already requested", processing: "being fetched", importing: "Importing …", partial: "partially available", error: "Did not work", open: "Open in Seerr", frameEmpty: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:" };
 
   function t(key) {
     return TEXT[key] || key;
@@ -345,6 +346,7 @@
     if (z === 'available') { return t('available'); }
     if (z === 'requested') { return t('requested'); }
     if (z === 'processing') { return t('processing'); }
+    if (z === 'importing') { return t('importing'); }
     if (z === 'partial') { return t('partial'); }
     return '';
   }
@@ -354,6 +356,41 @@
   function resultTarget(e) {
     return ROUTE + '?target='
       + encodeURIComponent('/' + (e.mediaType === 'tv' ? 'tv' : 'movie') + '/' + e.tmdbId);
+  }
+
+  function statusHint(status) {
+    var hint = document.createElement('span');
+    hint.className = 'sb-hint';
+    hint.textContent = stateText(status);
+    return hint;
+  }
+
+  /* Titles on their way to the library. Their tiles follow along while the
+     search page stays open: an import often takes less than a minute, so a
+     status that only changes with the next search would rarely show it. */
+  var IN_PROGRESS = { requested: true, processing: true, importing: true };
+
+  function refreshStatus() {
+    if (!cfg || !cfg.search || !searchPage() || document.hidden || !shownTerm) { return; }
+    if (!document.querySelector('#seerrResult [data-seerr-live]')) { return; }
+    var term = shownTerm;
+    apiFetch('/SeerrBridge/search?all=true&q=' + encodeURIComponent(term)).then(function (d) {
+      if (term !== shownTerm || !d || !d.items) { return; }
+      var now = {};
+      d.items.forEach(function (e) { now[e.mediaType + '/' + e.tmdbId] = e.status; });
+      document.querySelectorAll('#seerrResult [data-seerr-live]').forEach(function (k) {
+        var status = now[k.getAttribute('data-seerr-key')];
+        if (!stateText(status) || status === k.getAttribute('data-seerr-live')) { return; }
+        if (IN_PROGRESS[status]) {
+          k.setAttribute('data-seerr-live', status);
+        } else {
+          k.removeAttribute('data-seerr-live');
+        }
+        var bottom = k.querySelector('.sb-bottom');
+        bottom.textContent = '';
+        bottom.appendChild(statusHint(status));
+      });
+    }).catch(function () { /* silent - the next round tries again */ });
   }
 
   function tile(e) {
@@ -375,6 +412,7 @@
     title.title = e.overview || '';
     k.appendChild(title);
 
+    k.setAttribute('data-seerr-key', e.mediaType + '/' + e.tmdbId);
     var bottom = document.createElement('div');
     bottom.className = 'sb-bottom';
 
@@ -397,6 +435,7 @@
         }).then(function (r) {
           button.textContent = r && r.ok ? t('done') : (r && r.text) || t('error');
           button.classList.add(r && r.ok ? 'sb-ok' : 'sb-error');
+          if (r && r.ok) { k.setAttribute('data-seerr-live', 'requested'); }
         }).catch(function () {
           button.textContent = t('error');
           button.classList.add('sb-error');
@@ -404,10 +443,8 @@
       });
       bottom.appendChild(button);
     } else {
-      var hint = document.createElement('span');
-      hint.className = 'sb-hint';
-      hint.textContent = stateText(e.status);
-      bottom.appendChild(hint);
+      bottom.appendChild(statusHint(e.status));
+      if (IN_PROGRESS[e.status]) { k.setAttribute('data-seerr-live', e.status); }
     }
 
     k.appendChild(bottom);
@@ -416,6 +453,7 @@
 
   function search(term) {
     if (!cfg || !cfg.search || !searchPage()) { return; }
+    shownTerm = term || '';
     if (!term || term.length < 2) {
       var alt = document.getElementById('seerrResult');
       if (alt && alt.parentNode) { alt.parentNode.removeChild(alt); }
@@ -520,6 +558,7 @@
            independent of timing. Short enough that the gap after a page change
            does not show as flicker. */
         setInterval(refresh, 400);
+        setInterval(refreshStatus, 15000);
 
         refresh();
       })

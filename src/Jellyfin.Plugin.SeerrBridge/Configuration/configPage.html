@@ -773,6 +773,9 @@
 #SeerrBridgeConfig .sbr-who { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--mk-line); font-size: .82rem; line-height: 1.5; color: var(--mk-dim); }
 #SeerrBridgeConfig .sbr-who b { color: var(--mk-text); font-weight: 650; }
 
+/* the grid has no margin of its own; keep the usual distance to the card below it */
+#SeerrBridgeConfig .mk-grid2 + .mk-card { margin-top: 14px; }
+
 /* sign-in */
 #SeerrBridgeConfig .sbr-h3 { margin: 16px 0 6px; font-size: .74rem; font-weight: 800; letter-spacing: .1em; text-transform: uppercase; color: var(--mk-dim); }
 #SeerrBridgeConfig .sbr-more { margin-top: 14px; }
@@ -937,6 +940,19 @@
       </div>
     </section>
   </div>
+
+  <section class="mk-card" id="sbrImportCard" aria-labelledby="sbrImportT" tabindex="-1">
+    <div class="mk-card__head">
+      <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">sync</span></span>
+      <div class="mk-card__titles"><h2 class="mk-card__title" id="sbrImportT">New titles</h2><p class="mk-card__desc">Seerr marks a request as available once it finds the title in Jellyfin. By itself it only looks every few minutes.</p></div>
+    </div>
+    <div class="mk-card__body">
+      <div class="mk-row">
+        <div class="mk-row__text"><label class="mk-row__label" for="sbrScanOnImport">Tell Seerr as soon as a title arrives</label><span class="mk-row__desc">Starts Seerr's "Recently Added" scan when Jellyfin has added and identified a movie or episode. Several new titles share one scan.</span></div>
+        <div class="mk-row__control"><input type="checkbox" class="mk-switch" role="switch" id="sbrScanOnImport" data-key="ScanOnImport" data-label="Tell Seerr as soon as a title arrives"></div>
+      </div>
+    </div>
+  </section>
 </section>
 
 <!-- ============ MENU & SEARCH ============ -->
@@ -2054,7 +2070,7 @@ var PLUGIN_ID = 'b7d41e02-9c58-4f6a-8d13-5a2c7e9f4610';
 var conn = { state: 'idle' };          /* last connection test: idle | busy | done | error | refused */
 var testSeq = 0, visible = false;
 var facts = { qc: null, legacy: null }; /* QuickConnect/Enabled and the server's EnableLegacyAuthorization (null: unknown) */
-var STATUS = { new: 'Not requested yet', available: 'In your library', partial: 'Partly in your library', 'processing': 'Being fetched', requested: 'Already requested' };
+var STATUS = { new: 'Not requested yet', available: 'In your library', partial: 'Partly in your library', 'processing': 'Being fetched', importing: 'Being imported', requested: 'Already requested' };
 
 var kit = MkiKit(page, {
     pluginId: PLUGIN_ID,

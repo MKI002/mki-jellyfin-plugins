@@ -16,10 +16,12 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 			return;
 		}
 
+		ServiceCollectionServiceExtensions.AddSingleton<ImportTracker>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<SeerrClient>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<MkiRepository>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, LegacyAuthHeader>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, SsoBridge>(serviceCollection);
 		ServiceCollectionHostedServiceExtensions.AddHostedService<WebPatcher>(serviceCollection);
+		ServiceCollectionHostedServiceExtensions.AddHostedService<LibraryWatcher>(serviceCollection);
 	}
 }

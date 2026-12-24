@@ -32,7 +32,11 @@ public class SeerrClient
 		MaxResponseContentBufferSize = MaxResponse
 	};
 
+	private const string RecentScan = "jellyfin-recently-added-scan";
+
 	private readonly ILogger<SeerrClient> _logger;
+
+	private readonly ImportTracker _imports;
 
 	// Jellyfin user id (32 hex digits) -> Seerr user id.
 	private readonly Dictionary<string, int> _accountMapping = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
@@ -53,9 +57,10 @@ public class SeerrClient
 		}
 	}
 
-	public SeerrClient(ILogger<SeerrClient> logger)
+	public SeerrClient(ILogger<SeerrClient> logger, ImportTracker imports)
 	{
 		_logger = logger;
+		_imports = imports;
 	}
 
 	// Only plain http(s) addresses count; anything else is treated as not set.
@@ -166,7 +171,7 @@ public class SeerrClient
 								{
 									rating = value3.GetDouble();
 								}
-								list.Add(new SeerrResult(value2.GetInt32(), text, text2, year, Text(item, "posterPath"), Text(item, "overview"), rating, State(item)));
+								list.Add(new SeerrResult(value2.GetInt32(), text, text2, year, Text(item, "posterPath"), Text(item, "overview"), rating, State(item, text, value2.GetInt32())));
 								if (list.Count >= Math.Clamp(c.SearchLimit, 1, 40) * 3)
 								{
 									break;
@@ -192,11 +197,15 @@ public class SeerrClient
 		throw null;
 	}
 
-	private static string State(JsonElement e)
+	private string State(JsonElement e, string mediaType, int tmdbId)
 	{
 		if (!e.TryGetProperty("mediaInfo", out var value) || value.ValueKind != JsonValueKind.Object)
 		{
 			return "new";
+		}
+		if (_imports.Observe(mediaType, tmdbId, value))
+		{
+			return "importing";
 		}
 		JsonElement value2;
 		return ((!value.TryGetProperty("status", out value2) || value2.ValueKind != JsonValueKind.Number) ? 1 : value2.GetInt32()) switch
@@ -207,6 +216,80 @@ public class SeerrClient
 			2 => "requested", 
 			_ => "new", 
 		};
+	}
+
+	// Shows ImportTracker every title Seerr is waiting for, with its downloads.
+	public async Task ObserveDownloadsAsync(CancellationToken ct)
+	{
+		try
+		{
+			using HttpRequestMessage m = Request(HttpMethod.Get, "/api/v1/media?filter=processing&sort=modified&take=500");
+			using HttpResponseMessage response = await Client().SendAsync(m, ct).ConfigureAwait(false);
+			if (!response.IsSuccessStatusCode)
+			{
+				_logger.LogDebug("Seerr's download list responded with {Code}", (int)response.StatusCode);
+				return;
+			}
+			using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false));
+			if (!json.RootElement.TryGetProperty("results", out JsonElement results) || results.ValueKind != JsonValueKind.Array)
+			{
+				return;
+			}
+			List<(string MediaType, int TmdbId)> titles = new List<(string MediaType, int TmdbId)>();
+			foreach (JsonElement media in results.EnumerateArray())
+			{
+				string mediaType = Text(media, "mediaType");
+				if (mediaType != null && media.TryGetProperty("tmdbId", out JsonElement id) && id.TryGetInt32(out int tmdbId))
+				{
+					_imports.Observe(mediaType, tmdbId, media);
+					titles.Add((mediaType, tmdbId));
+				}
+			}
+			_imports.KeepOnly(titles);
+		}
+		catch (Exception ex) when (!ct.IsCancellationRequested)
+		{
+			// Repeats every half minute while Seerr is down, so it stays out of the normal log.
+			_logger.LogDebug(ex, "Could not read Seerr's download list");
+		}
+	}
+
+	// Seerr aborts a scan that is still running when a new one starts, so that is checked first.
+	public async Task<ScanStart> StartRecentScanAsync(CancellationToken ct)
+	{
+		try
+		{
+			using HttpRequestMessage ask = Request(HttpMethod.Get, "/api/v1/settings/jobs");
+			using HttpResponseMessage jobs = await Client().SendAsync(ask, ct).ConfigureAwait(false);
+			if (!jobs.IsSuccessStatusCode)
+			{
+				_logger.LogDebug("Seerr's job list responded with {Code}", (int)jobs.StatusCode);
+				return ScanStart.Failed;
+			}
+			using (JsonDocument json = JsonDocument.Parse(await jobs.Content.ReadAsStringAsync(ct).ConfigureAwait(false)))
+			{
+				foreach (JsonElement job in json.RootElement.EnumerateArray())
+				{
+					if (Text(job, "id") == RecentScan && job.TryGetProperty("running", out JsonElement running) && running.ValueKind == JsonValueKind.True)
+					{
+						return ScanStart.Busy;
+					}
+				}
+			}
+			using HttpRequestMessage run = Request(HttpMethod.Post, "/api/v1/settings/jobs/" + RecentScan + "/run");
+			using HttpResponseMessage response = await Client().SendAsync(run, ct).ConfigureAwait(false);
+			if (!response.IsSuccessStatusCode)
+			{
+				_logger.LogDebug("Seerr's Recently Added scan responded with {Code}", (int)response.StatusCode);
+				return ScanStart.Failed;
+			}
+			return ScanStart.Started;
+		}
+		catch (Exception ex) when (!ct.IsCancellationRequested)
+		{
+			_logger.LogDebug(ex, "Could not start Seerr's Recently Added scan");
+			return ScanStart.Failed;
+		}
 	}
 
 	public async Task<(bool Ok, string Text)> RequestAsync(string mediaType, int tmdbId, Guid jellyfinId, CancellationToken ct)
