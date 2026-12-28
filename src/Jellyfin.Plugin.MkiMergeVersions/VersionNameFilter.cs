@@ -50,8 +50,8 @@ public class VersionNameFilter : IAsyncActionFilter
 				case BaseItemDto item:
 					TidyItem(item);
 					break;
-				// Holds a single version when the player asked for that one: tidied as well, so that it is named as in
-				// the item's own answer.
+				// Holds a single version when the player asked for that one. Its name stays as it is, like that of every
+				// single version: what sets it apart only shows next to the others.
 				case PlaybackInfoResponse playback when !IsEpisode(context):
 					Tidy(playback.MediaSources);
 					break;
@@ -84,7 +84,7 @@ public class VersionNameFilter : IAsyncActionFilter
 
 	private static void TidyItem(BaseItemDto item)
 	{
-		if (item?.MediaSources is { Length: > 1 } && item.Type != BaseItemKind.Episode)
+		if (item != null && item.Type != BaseItemKind.Episode)
 		{
 			Tidy(item.MediaSources);
 		}
@@ -95,7 +95,7 @@ public class VersionNameFilter : IAsyncActionFilter
 
 	private static void Tidy(IReadOnlyList<MediaSourceInfo> sources)
 	{
-		if (sources == null || sources.Any(s => s == null))
+		if (sources == null || sources.Count < 2 || sources.Any(s => s == null))
 		{
 			return;
 		}

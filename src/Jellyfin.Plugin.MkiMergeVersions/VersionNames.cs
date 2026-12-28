@@ -30,14 +30,14 @@ public static class VersionNames
 
 	// Every dot or underscore, or, as "keep", a tag its dot belongs to: "H.264", "v1.10", "23.976fps", "DDP5.1", "2.39".
 	private static readonly Regex Dots = new Regex(
-		@"(?<keep>(?<![a-z0-9])[hx]\.26[0-9]|(?<![a-z0-9])v[0-9]{1,3}\.[0-9]{1,3}|(?<![0-9])[0-9]{1,3}\.[0-9]{1,3}(?:fps|gi?b|mi?b|[mk]bps)|(?<![0-9])[0-9]\.[0-9](?![0-9])|^[0-9]{1,3}\.[0-9]{1,3}$)|[._]",
+		@"(?<keep>(?<![a-z0-9])[hx]\.26[0-9]|(?<![a-z0-9])v[0-9]{1,3}\.[0-9]{1,3}(?![0-9])|(?<![0-9])[0-9]{1,3}\.[0-9]{1,3}(?:fps|gi?b|mi?b|[mk]bps)|(?<![0-9]|ac|mp)[0-9]\.[0-9](?:\.[0-9](?![0-9a-z]))?(?![0-9])|^[0-9]{1,3}\.[0-9]{1,3}$)|[._]",
 		RegexOptions.CultureInvariant | RegexOptions.IgnoreCase);
 
 	// The names of all versions of one item, tidied. Versions that could be told apart before can still be told
 	// apart afterwards; where that fails, the names come back unchanged.
 	public static IReadOnlyList<string> Tidy(IReadOnlyList<string> names)
 	{
-		if (names.Any(n => string.IsNullOrWhiteSpace(n) || n.Length > MaxLength))
+		if (names.Count < 2 || names.Any(n => string.IsNullOrWhiteSpace(n) || n.Length > MaxLength))
 		{
 			return names;
 		}
