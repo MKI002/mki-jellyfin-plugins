@@ -132,11 +132,19 @@
     "guid": "b8e2f3a1-6c47-4d59-9f0e-7a1c2d3e4b5f",
     "name": "MKI Merge Versions",
     "overview": "Two resolutions, one entry. You choose which version leads.",
-    "description": "Merges movies that exist in several resolutions into a single library entry, matched by TMDb ID (IMDb as fallback), never by title. The highest resolution or the version closest to 1080p becomes the primary version, as you choose. Runs as a scheduled task and automatically once the library has been quiet for five minutes. Includes a dry-run mode.",
+    "description": "Merges movies that exist in several resolutions into a single library entry, matched by TMDb ID (IMDb as fallback), never by title. The highest resolution or the version closest to 1080p becomes the primary version, as you choose. Runs as a scheduled task and automatically once the library has been quiet for five minutes. Shows readable version names instead of raw file name tags. Includes a dry-run mode.",
     "owner": "MKI",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiMergeVersions/logo.png",
     "versions": [
+      {
+        "version": "1.5.0.0",
+        "changelog": "The version picker of a movie now shows readable names. Instead of 1080p][DV HDR10][Opus 7.1][AV1]-GROUP it says 1080p · DV HDR10 · Opus 7.1 · AV1, in every app. A release group after the brackets only appears when it differs between the versions. Your files are not renamed.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.19.0/mkimergeversions_1.5.0.0.zip",
+        "checksum": "fc628762d3b4ee3cb189be3b8b012c0c",
+        "timestamp": "2026-12-28T19:36:41Z"
+      },
       {
         "version": "1.4.1.0",
         "changelog": "Internal clean-up: the code now uses English names throughout. Nothing changes in how the plugin works, and your settings are kept.",
