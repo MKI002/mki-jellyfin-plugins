@@ -24,9 +24,12 @@
     "src/Jellyfin.Plugin.SeerrBridge/Services/SsoBridge.cs::SsoBridge"
   ],
   "mvcFilters": [
+    "src/Jellyfin.Plugin.MkiMergeVersions/VersionNameFilter.cs::VersionNameFilter",
     "src/Jellyfin.Plugin.MkiScreenFit/Services/PlaybackInfoFilter.cs::PlaybackInfoFilter"
   ],
   "mvcSetup": [
+    "src/Jellyfin.Plugin.MkiMergeVersions/ServiceRegistrator.cs::Configure<MvcOptions>",
+    "src/Jellyfin.Plugin.MkiMergeVersions/ServiceRegistrator.cs::Filters.AddService<VersionNameFilter>",
     "src/Jellyfin.Plugin.MkiScreenFit/PluginServiceRegistrator.cs::Configure<MvcOptions>",
     "src/Jellyfin.Plugin.MkiScreenFit/PluginServiceRegistrator.cs::Filters.AddService<PlaybackInfoFilter>"
   ]
