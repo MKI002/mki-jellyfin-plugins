@@ -138,6 +138,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiMergeVersions/logo.png",
     "versions": [
       {
+        "version": "1.5.1.0",
+        "changelog": "The version picker now says HDR instead of PQ. PQ is the technical name of the brightness curve in HDR video, so both mean the same. Your files are not renamed.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.20.0/mkimergeversions_1.5.1.0.zip",
+        "checksum": "cc8b8a77a609092ffa8ada8b6406bf6b",
+        "timestamp": "2026-12-31T17:18:30Z"
+      },
+      {
         "version": "1.5.0.0",
         "changelog": "The version picker of a movie now shows readable names. Instead of 1080p][DV HDR10][Opus 7.1][AV1]-GROUP it says 1080p · DV HDR10 · Opus 7.1 · AV1, in every app. A release group after the brackets only appears when it differs between the versions. Your files are not renamed.",
         "targetAbi": "12.0.0.0",
