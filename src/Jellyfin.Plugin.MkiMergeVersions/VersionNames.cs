@@ -116,6 +116,23 @@ public static class VersionNames
 			// "1080p.WEB-DL.DDP5.1.H.264": dots and underscores stand in for spaces.
 			text = Dots.Replace(text, m => m.Groups["keep"].Success ? m.Value : " ");
 		}
-		return string.Join(' ', text.Split(' ', StringSplitOptions.RemoveEmptyEntries)).Trim(' ', '-', '·');
+		return string.Join(' ', PlainHdr(text.Split(' ', StringSplitOptions.RemoveEmptyEntries))).Trim(' ', '-', '·');
+	}
+
+	// "PQ" is the brightness curve of HDR video; Radarr writes it for HDR without HDR10 details. "HDR" says the same
+	// to everyone, unless the tag already names the kind of HDR.
+	private static string[] PlainHdr(string[] words)
+	{
+		if (!words.Any(w => w.StartsWith("HDR", StringComparison.OrdinalIgnoreCase)))
+		{
+			for (int i = 0; i < words.Length; i++)
+			{
+				if (words[i] == "PQ")
+				{
+					words[i] = "HDR";
+				}
+			}
+		}
+		return words;
 	}
 }
