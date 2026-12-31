@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.5.0.0",
-  "changelog": "The version picker of a movie now shows readable names. Instead of 1080p][DV HDR10][Opus 7.1][AV1]-GROUP it says 1080p · DV HDR10 · Opus 7.1 · AV1, in every app. A release group after the brackets only appears when it differs between the versions. Your files are not renamed."
+  "version": "1.5.1.0",
+  "changelog": "The version picker now says HDR instead of PQ. PQ is the technical name of the brightness curve in HDR video, so both mean the same. Your files are not renamed."
 }
