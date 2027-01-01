@@ -752,8 +752,24 @@
 #MkiMergeConfigPage .mv-trigger > .mk-ic { color: var(--mk-a1-ink); margin-top: 1px; }
 
 /* log lines */
-#MkiMergeConfigPage .mv-log { margin: 10px 0 0; padding: 10px 12px; border-radius: 9px; background: var(--mk-surface-3); font-family: ui-monospace, "DejaVu Sans Mono", Consolas, monospace; font-size: .76rem; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--mk-dim); max-height: 360px; overflow: auto; }
-#MkiMergeConfigPage .mv-log[hidden] { display: none; }
+#MkiMergeConfigPage .mv-runs { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+#MkiMergeConfigPage #mvLogMsg:not(:empty) { margin: 0 0 10px; }
+#MkiMergeConfigPage .mv-runs:empty { display: none; }
+#MkiMergeConfigPage .mv-run { margin: 0; padding: 12px 14px; border-radius: 11px; border: 1px solid var(--mk-line); background: var(--mk-surface-2); }
+#MkiMergeConfigPage .mv-run__head { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; }
+#MkiMergeConfigPage .mv-run__when { font-size: .92rem; font-weight: 650; }
+#MkiMergeConfigPage .mv-run__how { font-size: .8rem; color: var(--mk-dim); }
+#MkiMergeConfigPage .mv-run__since { margin: 10px 0 0; font-size: .8rem; line-height: 1.45; color: var(--mk-dim); }
+#MkiMergeConfigPage .mv-lines { list-style: none; margin: 10px 0 0; padding: 0; display: grid; gap: 7px; }
+#MkiMergeConfigPage .mv-line { display: flex; gap: 9px; align-items: flex-start; margin: 0; font-size: .86rem; line-height: 1.45; }
+#MkiMergeConfigPage .mv-line > span:last-child { min-width: 0; overflow-wrap: anywhere; color: var(--mk-dim); }
+#MkiMergeConfigPage .mv-line b { font-weight: 650; color: var(--mk-text); }
+#MkiMergeConfigPage .mv-line .mk-ic { flex: none; font-size: 1.15em; margin-top: 2px; color: var(--mk-dim); }
+#MkiMergeConfigPage .mv-line--change .mk-ic { color: var(--mk-ok); }
+#MkiMergeConfigPage .mv-line--failed .mk-ic { color: var(--mk-bad); }
+#MkiMergeConfigPage .mv-more { margin-top: 10px; }
+#MkiMergeConfigPage .mv-more[hidden] { display: none; }
+#MkiMergeConfigPage .mv-run .mv-more { margin: 8px 0 0 -8px; }
 
 @media (max-width: 900px) {
   #MkiMergeConfigPage .mv-grid { grid-template-columns: minmax(0, 1fr); }
@@ -873,7 +889,7 @@
         <label class="mv-modeopt"><input type="radio" name="mvDryRun" value="false" data-key="DryRun" data-label="Mode">
           <span class="mv-modeopt__card"><span class="mv-modeopt__icon"><span class="material-icons mk-ic" aria-hidden="true">bolt</span></span><span class="mv-modeopt__text"><b data-name="Live">Live</b><small>Merges and writes to the library.</small></span><span class="material-icons mk-ic mv-modeopt__check" aria-hidden="true">check_circle</span></span></label>
         <label class="mv-modeopt"><input type="radio" name="mvDryRun" value="true" data-key="DryRun" data-label="Mode">
-          <span class="mv-modeopt__card"><span class="mv-modeopt__icon"><span class="material-icons mk-ic" aria-hidden="true">science</span></span><span class="mv-modeopt__text"><b data-name="Dry run">Dry run</b><small>Only writes to the log what it would merge. Nothing changes.</small></span><span class="material-icons mk-ic mv-modeopt__check" aria-hidden="true">check_circle</span></span></label>
+          <span class="mv-modeopt__card"><span class="mv-modeopt__icon"><span class="material-icons mk-ic" aria-hidden="true">science</span></span><span class="mv-modeopt__text"><b data-name="Dry run">Dry run</b><small>Only lists what it would merge. Nothing changes.</small></span><span class="material-icons mk-ic mv-modeopt__check" aria-hidden="true">check_circle</span></span></label>
       </div>
     </div>
     <div class="mk-field mv-field" data-find="primary version resolution 1080p full hd 4k 2160p uhd highest default plays first">
@@ -897,7 +913,7 @@
 <section class="mk-card mv-wide" aria-labelledby="mvSchedT">
   <div class="mk-card__head">
     <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">schedule</span></span>
-    <div class="mk-card__titles"><h2 class="mk-card__title" id="mvSchedT">When it runs</h2><p class="mk-card__desc">Read from the scheduled task. Runs after the library goes quiet are not listed in the task history; they show in the log.</p></div>
+    <div class="mk-card__titles"><h2 class="mk-card__title" id="mvSchedT">When it runs</h2><p class="mk-card__desc">Read from the scheduled task. Runs after the library goes quiet are not listed in the task history; they show under What the runs did.</p></div>
     <div class="mk-card__aside"><a class="mk-btn mk-btn--sm mk-btn--ghost" href="#/dashboard/tasks" id="mvEditSchedule"><span class="material-icons mk-ic" aria-hidden="true">edit</span><span>Edit schedule</span></a></div>
   </div>
   <div class="mk-card__body">
@@ -908,13 +924,14 @@
 
 <section class="mk-card mv-wide" aria-labelledby="mvLogT">
   <div class="mk-card__head">
-    <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">description</span></span>
-    <div class="mk-card__titles"><h2 class="mk-card__title" id="mvLogT">What the runs did</h2><p class="mk-card__desc" id="mvLogDesc">Every run writes its result to the Jellyfin log, in lines that start with "MKI Merge". In a dry run, that is where you see what would be merged.</p></div>
-    <div class="mk-card__aside"><button type="button" class="mk-btn mk-btn--sm" id="mvReadLog"><span class="material-icons mk-ic" aria-hidden="true">description</span><span>Show the latest log lines</span></button></div>
+    <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">history</span></span>
+    <div class="mk-card__titles"><h2 class="mk-card__title" id="mvLogT">What the runs did</h2><p class="mk-card__desc" id="mvLogDesc">Keeps the last 50 runs, however long ago they were. Runs that find nothing new are only counted.</p></div>
+    <div class="mk-card__aside"><button type="button" class="mk-btn mk-btn--sm" id="mvReadLog"><span class="material-icons mk-ic" aria-hidden="true">refresh</span><span>Refresh</span></button></div>
   </div>
   <div class="mk-card__body">
-    <pre class="mv-log" id="mvLog" hidden></pre>
-    <p class="mk-msg" id="mvLogMsg"></p>
+    <p class="mk-msg" id="mvLogMsg" role="status"></p>
+    <ol class="mv-runs" id="mvRuns"></ol>
+    <button type="button" class="mk-btn mk-btn--sm mk-btn--ghost mv-more" id="mvMoreRuns" hidden><span class="material-icons mk-ic" aria-hidden="true">expand_more</span><span></span></button>
   </div>
 </section>
 
@@ -1761,9 +1778,9 @@ var kit = MkiKit(page, {
     show: function (k, v) { return k === 'DryRun' ? (v ? 'Dry run' : 'Live') : k === 'PrimaryResolution' ? primName(v) : null; },
     onLoad: function () { render(); },
     onSaved: function () { render(); },
-    onShow: function () { visible = true; loadTask(); }
+    onShow: function () { visible = true; loadTask(); loadHistory(); }
 });
-var $ = kit.$, el = kit.el, ic = kit.ic, fill = kit.fill;
+var $ = kit.$, $$ = kit.$$, el = kit.el, ic = kit.ic, fill = kit.fill;
 
 function dry() { return kit.saved('DryRun') === true; }
 function fix() { return kit.saved('FixPrimaryOrder') !== false; }
@@ -1862,7 +1879,7 @@ function schedulePoll() {
     if (!visible) return;
     poll = setTimeout(function () {
         if (!task) return loadTask();
-        kit.api('GET', 'ScheduledTasks/' + task.Id).then(function (t) { var was = running(); task = t; renderTask(); if (was && !running()) kit.toast(resultText().title + ': the merge task finished', { icon: lastRun() && lastRun().Status === 'Completed' ? 'check_circle' : 'error', bad: lastRun() && lastRun().Status !== 'Completed' }); schedulePoll(); }, function () { schedulePoll(); });
+        kit.api('GET', 'ScheduledTasks/' + task.Id).then(function (t) { var was = running(); task = t; renderTask(); if (was && !running()) loadHistory(); if (was && !running()) kit.toast(resultText().title + ': the merge task finished', { icon: lastRun() && lastRun().Status === 'Completed' ? 'check_circle' : 'error', bad: lastRun() && lastRun().Status !== 'Completed' }); schedulePoll(); }, function () { schedulePoll(); });
     }, running() ? 2000 : 30000);
 }
 page.addEventListener('viewbeforehide', function () { visible = false; clearTimeout(poll); });
@@ -1907,11 +1924,11 @@ function renderTask() {
 function renderNext() {
     var n = nextRun(), what;
     if (!kit.loaded()) return;
-    if (running()) what = [el('b', null, 'Running now: '), dry() ? 'a dry run, it only writes to the log what it would merge.' : 'merging movies that share a TMDb or IMDb ID.'];
+    if (running()) what = [el('b', null, 'Running now: '), dry() ? 'a dry run, it only lists what it would merge.' : 'merging movies that share a TMDb or IMDb ID.'];
     else {
         var when = n ? 'At about ' + kit.hhmm(n.at) : 'At the next start';
         what = [el('b', null, 'Next: '), when + (dry()
-            ? ' a dry run only writes to the log what it would merge. Nothing in the library changes.'
+            ? ' a dry run only lists what it would merge. Nothing in the library changes.'
             : ' movies that share a TMDb or IMDb ID become one entry' + (fix() ? ', and ' + fixWhat(hd()) + '.' : '. Existing merges stay as they are.'))];
     }
     fill($('#mvNext'), what);
@@ -1974,15 +1991,15 @@ function render() {
     $('#mvEdge2').className = 'mk-flow__edge' + (d ? ' mk-flow__edge--off' : '');
     $('#mvResultIc').textContent = d ? 'description' : 'check_circle';
     fill($('#mvResultK'), d ? 'Dry run' : 'Result');
-    fill($('#mvResultT'), d ? 'Only a log line' : 'One entry · 2 versions');
-    fill($('#mvResultS'), d ? '"Dune: Part Two [3840px + 1920px] -> primary entry ' + lead.replace(' ', '') + '". The library stays as it is.' : lead + ' is the primary version. The version picker on the movie page offers both.');
+    fill($('#mvResultT'), d ? 'Only a line in the list' : 'One entry · 2 versions');
+    fill($('#mvResultS'), d ? 'Under What the runs did: "3840 px + 1920 px. ' + lead + ' plays first." The library stays as it is.' : lead + ' is the primary version. The version picker on the movie page offers both.');
     $('#mvF4k').classList.toggle('is-lead', !h); $('#mvFhd').classList.toggle('is-lead', h);
     $('#mvF4k').title = h ? '' : 'Plays first'; $('#mvFhd').title = h ? 'Plays first' : '';
     fill($('#mvRulePrimT'), h ? 'The version closest to 1080p (1920 px across) becomes the primary version; without one, the next closest.' : 'The widest picture (most pixels across) becomes the primary version.');
     $('#mvRuleFix').classList.toggle('is-off', !f);
-    fill($('#mvRuleFixT'), f ? (d ? 'In a live run, existing ' : 'Existing ') + fixWhat(h) + (d ? '. The dry run only logs them.' : '.') : 'Existing merges are left as they are (Apply to existing merges is off).');
+    fill($('#mvRuleFixT'), f ? (d ? 'In a live run, existing ' : 'Existing ') + fixWhat(h) + (d ? '. The dry run only lists them.' : '.') : 'Existing merges are left as they are (Apply to existing merges is off).');
     fill($('#mvFixNoteT'), f
-        ? (d ? 'Dry run: the log shows which merges a live run would rebuild. ' : '') + (h ? 'Example: a movie merged earlier with its 4K file as the primary version. The next ' + (d ? 'live ' : '') + 'run makes the 1080p file the primary version.'
+        ? (d ? 'Dry run: What the runs did shows which merges a live run would rebuild. ' : '') + (h ? 'Example: a movie merged earlier with its 4K file as the primary version. The next ' + (d ? 'live ' : '') + 'run makes the 1080p file the primary version.'
              : 'Example: a movie merged before its 4K file arrived still opens in 1080p. The next ' + (d ? 'live ' : '') + 'run makes the 4K file the primary version.')
         : 'Off: merges made earlier keep their current primary version, even when it does not match your choice.');
     var uses = $('#mvUses');
@@ -2000,7 +2017,7 @@ $('#mvRun').addEventListener('click', function () {
             if (!t) { kit.toast('The merge task was not found. Restart Jellyfin after installing the plugin.', { bad: true }); return; }
             return kit.api('POST', 'ScheduledTasks/Running/' + t.Id, undefined, false).then(function () {
                 kit.logAction(dry() ? 'Started a dry run' : 'Started a merge run');
-                kit.toast(dry() ? 'Dry run started. It changes nothing; the result goes to the log.' : 'Merge run started with your saved settings.', { icon: 'play_arrow' });
+                kit.toast(dry() ? 'Dry run started. It changes nothing; the result appears under What the runs did.' : 'Merge run started with your saved settings.', { icon: 'play_arrow' });
                 task.State = 'Running'; task.CurrentProgressPercentage = 0; renderTask(); schedulePoll();
             });
         });
@@ -2014,29 +2031,96 @@ $('#mvCancel').addEventListener('click', function () {
     }, function () { kit.toast('Could not stop the task.', { bad: true }); }));
 });
 
-/* the log is only read when asked, and only if it is small enough to load quickly */
-$('#mvReadLog').addEventListener('click', function () {
-    var b = this, out = $('#mvLog'), msg = $('#mvLogMsg');
-    fill(msg, ''); msg.className = 'mk-msg';
-    kit.busy(b, kit.api('GET', 'System/Logs').then(function (logs) {
-        logs = (logs || []).filter(function (l) { return /\.log$/i.test(l.Name); }).sort(function (a, b2) { return new Date(b2.DateModified) - new Date(a.DateModified); });
-        var latest = logs[0];
-        if (!latest) throw new Error('none');
-        if (latest.Size > 8 * 1024 * 1024) {
-            msg.className = 'mk-msg mk-msg--warn'; fill(msg, [ic('warning'), el('span', null, 'Today\'s log is too large to load here (' + Math.round(latest.Size / 1048576) + ' MB). Open it in Dashboard > Logs and search for "MKI Merge".')]);
-            return;
-        }
-        return ApiClient.ajax({ type: 'GET', url: ApiClient.getUrl('System/Logs/Log', { name: latest.Name }), dataType: 'text' }).then(function (text) {
-            var lines = String(text).split(/\r?\n/).filter(function (l) { return l.indexOf('MKI Merge') >= 0; });
-            out.hidden = false;
-            out.textContent = lines.length ? lines.slice(-60).join('\n') : 'No "MKI Merge" lines in ' + latest.Name + ' yet.';
-            out.scrollTop = out.scrollHeight;
-            fill($('#mvLogDesc'), 'From ' + latest.Name + ', read at ' + kit.hhmm(new Date()) + '. Showing the last ' + Math.min(lines.length, 60) + ' of ' + lines.length + ' "MKI Merge" lines.');
-            b.lastChild.textContent = 'Read again';
+/* ---------- what the runs did: kept by the plugin itself, so it outlives log files and restarts ---------- */
+var FEW_RUNS = 5, FEW_LINES = 6, runs = null, allRuns = false, openRuns = {}, historyAsk = 0;
+var LINE = { merged: ['merge', 'Merged', 'Would merge'], rebuilt: ['swap_vert', 'Primary switched', 'Would switch the primary'], split: ['call_split', 'Split', 'Would split'], released: ['visibility', 'Shown again', 'Would show again'], kept: ['info', 'Left alone', 'Left alone'], failed: ['error', 'Failed', 'Failed'] };
+
+function loadHistory() {
+    var ask = ++historyAsk, msg = $('#mvLogMsg');
+    return kit.api('GET', 'MkiMergeVersions/History').then(function (h) {
+        if (ask !== historyAsk) return;
+        runs = (h && h.Runs) || [];
+        msg.className = 'mk-msg mk-msg--info';
+        var top = runs[0];
+        fill(msg, !top ? [ic('hourglass_empty'), el('span', null, 'No run recorded yet. The list starts with the next run, or right away with Run now.')]
+            : top.Repeats && top.Outcome === 'done' ? [ic('update'), el('span', null, 'Last checked ' + when(utc(top.LastAt)) + ': ' + (top.Errors ? 'the same ' + (top.Errors === 1 ? 'error' : 'errors') + ' as in the run below.' : 'nothing new since the run below.'))] : '');
+        renderHistory();
+    }, function () {
+        if (ask !== historyAsk) return;
+        msg.className = 'mk-msg mk-msg--bad';
+        fill(msg, [ic('error'), el('span', null, (runs ? 'Could not refresh the list. ' : 'Could not load the list. ') + 'If you just updated the plugin, restart Jellyfin.')]);
+    });
+}
+function runChips(r) {
+    var out = [], d = r.DryRun;
+    if (d) out.push(chip('info', 'science', 'Dry run'));
+    if (r.Outcome === 'stopped') out.push(chip('warn', 'stop_circle', 'Stopped early'));
+    if (r.Outcome === 'failed') out.push(chip('bad', 'error', 'Run failed'));
+    [[r.Merged, 'merged'], [r.Rebuilt, 'primary switched'], [r.Split, 'split'], [r.Released, 'shown again']].forEach(function (x) {
+        if (x[0]) out.push(chip(d ? 'plain' : 'ok', null, kit.num(x[0]) + (d && x[1].indexOf('primary') < 0 ? ' would be ' : d ? ' would get their ' : ' ') + x[1]));
+    });
+    if (r.Errors) out.push(chip('bad', null, kit.plural(r.Errors, 'error')));
+    if (!(r.Merged + r.Rebuilt + r.Split + r.Released + r.Errors) && r.Outcome === 'done') out.push(chip('plain', null, d ? 'Nothing would change' : 'Nothing to change'));
+    return out;
+}
+/* a date from another year says which one */
+function when(d) {
+    var t = kit.dayTime(d);
+    return /^(today|yesterday)/.test(t) || d.getFullYear() === new Date().getFullYear() ? t : d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }) + ', ' + kit.hhmm(d);
+}
+function cap(t) { return t.charAt(0).toUpperCase() + t.slice(1); }
+function runItem(r) {
+    var li = el('li', 'mv-run'), head = el('div', 'mv-run__head'), id = r.At;
+    head.appendChild(el('span', 'mv-run__when', cap(when(utc(r.At)))));
+    runChips(r).forEach(function (c) { head.appendChild(c); });
+    if (r.Movies) head.appendChild(el('span', 'mv-run__how', kit.num(r.Movies) + (r.Movies === 1 ? ' movie file ' : ' movie files ') + (r.Outcome === 'done' ? 'checked' : 'found') + (r.AfterQuiet ? ' after the library went quiet' : '')));
+    li.appendChild(head);
+    if (r.Outcome === 'failed') li.appendChild(el('p', 'mv-run__since', 'The Jellyfin log of that day has the details.'));
+    if (r.Lines.length) {
+        var ul = el('ul', 'mv-lines'), open = openRuns[id] === true;
+        /* errors first, then changes, then what was left alone, so the short list shows what matters */
+        var rank = function (l) { return l.Kind === 'failed' ? 0 : l.Kind === 'kept' ? 2 : 1; };
+        var lines = [0, 1, 2].reduce(function (all, n) { return all.concat(r.Lines.filter(function (l) { return rank(l) === n; })); }, []);
+        (open ? lines : lines.slice(0, FEW_LINES)).forEach(function (l) {
+            var k = LINE[l.Kind] || LINE.kept, changed = ['kept', 'failed'].indexOf(l.Kind) < 0;
+            var row = el('li', 'mv-line' + (l.Kind === 'failed' ? ' mv-line--failed' : changed && !r.DryRun ? ' mv-line--change' : ''));
+            var t = el('span'); t.appendChild(el('b', null, l.Title || 'Untitled')); t.appendChild(document.createTextNode(' · ' + k[r.DryRun ? 2 : 1] + ': ' + String(l.Text).replace(/(\d) px/g, '$1\u00a0px')));
+            row.appendChild(ic(k[0])); row.appendChild(t); ul.appendChild(row);
         });
-    }).then(null, function () {
-        msg.className = 'mk-msg mk-msg--bad'; fill(msg, [ic('error'), el('span', null, 'Could not read the log. Open it in Dashboard > Logs and search for "MKI Merge".')]);
-    }));
+        li.appendChild(ul);
+        if (r.Lines.length > FEW_LINES) {
+            var b = el('button', 'mk-btn mk-btn--sm mk-btn--ghost mv-more'); b.type = 'button'; b.setAttribute('aria-expanded', String(open)); b.setAttribute('data-run', id);
+            b.setAttribute('aria-label', (open ? 'Show fewer' : 'Show all ' + kit.num(r.Lines.length)) + ' lines of the run ' + when(utc(r.At)));
+            b.appendChild(ic(open ? 'expand_less' : 'expand_more')); b.appendChild(el('span', null, open ? 'Show fewer' : 'Show all ' + kit.num(r.Lines.length)));
+            b.addEventListener('click', function () {
+                openRuns[id] = !open; renderHistory();
+                $$('#mvRuns [data-run]').forEach(function (x) { if (x.getAttribute('data-run') === id) x.focus(); });
+            });
+            li.appendChild(b);
+        }
+        if (r.Omitted) li.appendChild(el('p', 'mv-run__since', 'And ' + kit.num(r.Omitted) + ' more that are not kept here. The Jellyfin log of that day lists them all.'));
+    }
+    if (r.Repeats) {
+        var n = r.Repeats === 1 ? 'once' : kit.num(r.Repeats) + ' times', again = r.Repeats === 1 ? 'once more' : kit.num(r.Repeats) + ' more times';
+        li.appendChild(el('p', 'mv-run__since', (r.Outcome === 'failed' ? 'Failed ' + again : r.Outcome === 'stopped' ? 'Stopped early ' + again
+            : 'Checked ' + n + ' since then with ' + (r.Errors ? 'the same ' + (r.Errors === 1 ? 'error' : 'errors') : 'nothing new')) + ', last ' + when(utc(r.LastAt)) + '.'));
+    }
+    return li;
+}
+function renderHistory() {
+    var box = $('#mvRuns'), more = $('#mvMoreRuns');
+    box.textContent = '';
+    (allRuns ? runs : runs.slice(0, FEW_RUNS)).forEach(function (r) { box.appendChild(runItem(r)); });
+    more.hidden = runs.length <= FEW_RUNS;
+    more.setAttribute('aria-expanded', String(allRuns));
+    more.firstChild.textContent = allRuns ? 'expand_less' : 'expand_more';
+    more.lastChild.textContent = allRuns ? 'Show only the latest' : 'Show all ' + runs.length + ' runs';
+}
+$('#mvMoreRuns').addEventListener('click', function () { allRuns = !allRuns; renderHistory(); });
+$('#mvReadLog').addEventListener('click', function () {
+    var b = this;
+    /* the kit disables a busy button, which drops the keyboard focus */
+    kit.busy(b, loadHistory()).then(function () { if (document.activeElement === document.body) b.focus(); });
 });
 })();
 </script>

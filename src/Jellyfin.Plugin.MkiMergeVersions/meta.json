@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.6.0.0",
-  "changelog": "Works with MKI 4K Access: a movie stays one entry when its 4K file is hidden from some people. Versions are now linked whenever the leading one is open to everyone who may see any of them, and Jellyfin offers each person only the versions they may open. Before, versions that not everyone could see always stayed separate entries."
+  "version": "1.7.0.0",
+  "changelog": "The settings page now keeps the last 50 runs, however long ago they were: which movies were merged, switched, split or left alone, and when. Before, it only read today's Jellyfin log, so the list was empty after midnight. Runs that find nothing new are only counted, so they never push a real merge out of the list. The list starts filling with the first run after this update."
 }

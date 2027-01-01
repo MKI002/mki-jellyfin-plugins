@@ -32,6 +32,9 @@ public class MergeService
 
 	private readonly ILogger _log;
 
+	// What this run did, for the history on the settings page. The log gets the same in more detail.
+	private RunRecord _run = new RunRecord();
+
 	public MergeService(ILibraryManager library, IUserManager users, IUserDataManager userData, ILogger log)
 	{
 		_library = library;
@@ -78,6 +81,21 @@ public class MergeService
 	private static int Width(BaseItem v)
 	{
 		return v.Width;
+	}
+
+	private static string Title(Video v)
+	{
+		return ((BaseItem)v).ProductionYear.HasValue ? ((BaseItem)v).Name + " (" + Year(v) + ")" : ((BaseItem)v).Name;
+	}
+
+	private static string Size(Video v)
+	{
+		return Width(v) > 0 ? Width(v).ToString(CultureInfo.InvariantCulture) + " px" : "unknown size";
+	}
+
+	private static string Sizes(IEnumerable<Video> versions)
+	{
+		return string.Join(" + ", versions.OrderByDescending((Video v) => Width(v)).Select(Size));
 	}
 
 	private const int FullHdWidth = 1920;
@@ -150,7 +168,7 @@ public class MergeService
 		return OrderByChoice(versions, choice).FirstOrDefault((Video v) => versions.All((Video o) => Covers(audience[((BaseItem)v).Id], audience[((BaseItem)o).Id])));
 	}
 
-	public async Task<Result?> RunAsync(bool dryRun, bool fixPrimaryOrder, PrimaryChoice choice, IProgress<double>? progress, bool wait, CancellationToken ct)
+	public async Task<Result?> RunAsync(bool dryRun, bool fixPrimaryOrder, PrimaryChoice choice, IProgress<double>? progress, bool wait, bool afterQuiet, CancellationToken ct)
 	{
 		if (wait)
 		{
@@ -160,12 +178,22 @@ public class MergeService
 		{
 			return null;
 		}
+		_run = new RunRecord { DryRun = dryRun, AfterQuiet = afterQuiet };
 		try
 		{
-			return await RunAsync(dryRun, fixPrimaryOrder, choice, progress, ct).ConfigureAwait(continueOnCapturedContext: false);
+			Result result = await RunAsync(dryRun, fixPrimaryOrder, choice, progress, ct).ConfigureAwait(continueOnCapturedContext: false);
+			_run.Outcome = RunRecord.Done;
+			return result;
+		}
+		catch (OperationCanceledException)
+		{
+			_run.Outcome = RunRecord.Stopped;
+			throw;
 		}
 		finally
 		{
+			// Also after a stop or an error: what was merged until then stays merged.
+			Plugin.Instance?.History.Add(_run);
 			RunLock.Release();
 		}
 	}
@@ -173,6 +201,7 @@ public class MergeService
 	private async Task<Result> RunAsync(bool dryRun, bool fixPrimaryOrder, PrimaryChoice choice, IProgress<double>? progress, CancellationToken ct)
 	{
 		List<Video> movies = AllMovies();
+		_run.Movies = movies.Count;
 		List<User> users = _users.GetUsers().OrderBy((User u) => u.Id).ToList();
 		LoggerExtensions.LogInformation(_log, "MKI Merge: read {Count} movie entries, primary version: {Choice}", new object[2] { movies.Count, ChoiceText(choice) });
 		int together = 0;
@@ -195,6 +224,7 @@ public class MergeService
 			{
 				errors++;
 				LoggerExtensions.LogError(_log, ex, "MKI Merge: checking the versions of {Title} failed", new object[1] { ((BaseItem)primary).Name });
+				_run.Error(Title(primary), "Its versions could not be checked. The Jellyfin log has the details.");
 			}
 		}
 		errors += await FixOrphansAsync(movies, dryRun, ct).ConfigureAwait(continueOnCapturedContext: false);
@@ -227,6 +257,7 @@ public class MergeService
 					group.Key,
 					((BaseItem)group.Value[0]).Name
 				});
+				_run.Keep(Title(group.Value[0]), group.Value.Count.ToString(CultureInfo.InvariantCulture) + " entries share the ID " + group.Key + ", so none were merged. Check their metadata.");
 				continue;
 			}
 			// The same production year; otherwise the entries stay separate. An entry without a year only joins others
@@ -253,10 +284,12 @@ public class MergeService
 					}
 				}
 				LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - no version is open to everyone who may see one of them, those versions stay separate", new object[1] { ((BaseItem)part[0]).Name });
+				_run.Keep(Title(part[0]), "No version is open to everyone who may see one of them, so those versions stay separate.");
 			}
 			if (group.Value.Select(Year).Distinct().Count() > 1)
 			{
 				LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - the versions have different production years (or none), those versions stay separate", new object[1] { ((BaseItem)group.Value[0]).Name });
+				_run.Keep(((BaseItem)group.Value[0]).Name, "The versions have different production years (or none), so those versions stay separate.");
 			}
 		}
 		LoggerExtensions.LogInformation(_log, "MKI Merge: {Count} groups to merge", new object[1] { work.Count });
@@ -269,12 +302,14 @@ public class MergeService
 				if (await RebuildAsync(work[i].Versions, work[i].Lead, dryRun, ct).ConfigureAwait(continueOnCapturedContext: false))
 				{
 					together++;
+					_run.Merge(Title(work[i].Lead), Sizes(work[i].Versions) + ". " + Size(work[i].Lead) + " plays first.");
 				}
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
 				errors++;
 				LoggerExtensions.LogError(_log, ex, "MKI Merge: {Title} failed", new object[1] { ((BaseItem)work[i].Lead).Name });
+				_run.Error(Title(work[i].Lead), "Could not be merged. The Jellyfin log has the details.");
 			}
 		}
 		if (fixPrimaryOrder)
@@ -305,6 +340,7 @@ public class MergeService
 				if (val == null)
 				{
 					LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - no version is open to everyone who may see one of them, or the years differ; primary entry left as it is", new object[1] { ((BaseItem)primary).Name });
+					_run.Keep(Title(primary), "No version is open to everyone who may see one of them, or the years differ, so the primary version stays as it is.");
 					continue;
 				}
 				if (((BaseItem)val).Id.Equals(((BaseItem)primary).Id))
@@ -323,12 +359,14 @@ public class MergeService
 					if (await RebuildAsync(list4, val, dryRun, ct).ConfigureAwait(continueOnCapturedContext: false))
 					{
 						rebuilt++;
+						_run.Rebuild(Title(val), Sizes(list4) + ". " + Size(val) + " plays first instead of " + Size(primary) + ".");
 					}
 				}
 				catch (Exception ex2) when (ex2 is not OperationCanceledException)
 				{
 					errors++;
 					LoggerExtensions.LogError(_log, ex2, "MKI Merge: rebuilding {Title} failed", new object[1] { ((BaseItem)primary).Name });
+					_run.Error(Title(primary), "Its primary version could not be changed. The Jellyfin log has the details.");
 				}
 			}
 		}
@@ -370,8 +408,10 @@ public class MergeService
 			((BaseItem)primary).Name,
 			mismatched.Count
 		});
+		string unlinked = (mismatched.Count == 1 ? "1 version" : mismatched.Count.ToString(CultureInfo.InvariantCulture) + " versions") + " out of the entry, because someone who may open it may not open the primary version.";
 		if (dryRun)
 		{
+			_run.Unlink(Title(primary), unlinked);
 			return true;
 		}
 		HashSet<Guid> removedIds = mismatched.Select((Video v) => ((BaseItem)v).Id).ToHashSet();
@@ -387,6 +427,7 @@ public class MergeService
 				await ((BaseItem)item).UpdateToRepositoryAsync((ItemUpdateType)16, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
 			}
 		}
+		_run.Unlink(Title(primary), unlinked);
 		return true;
 	}
 
@@ -420,11 +461,13 @@ public class MergeService
 					item.SetPrimaryVersionId((Guid?)null);
 					await ((BaseItem)item).UpdateToRepositoryAsync((ItemUpdateType)16, ct).ConfigureAwait(continueOnCapturedContext: false);
 				}
+				_run.Release(Title(item), "It was hidden behind an entry that does not list it.");
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
 				errors++;
 				LoggerExtensions.LogError(_log, ex, "MKI Merge: checking {Title} failed", new object[1] { ((BaseItem)v).Name });
+				_run.Error(Title(v), "Could not be checked. The Jellyfin log has the details.");
 			}
 		}
 		return errors;
