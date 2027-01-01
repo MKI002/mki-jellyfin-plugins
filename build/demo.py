@@ -53,6 +53,9 @@ STATIC = {
     "Jellyfin.Plugin.MkiLoginShowcase": [
         ("Web/login.js", "MkiLoginShowcase/login.js", None),
     ],
+    "Jellyfin.Plugin.MkiAppHint": [
+        ("Web/client.js", "MkiAppHint/client.js", None),
+    ],
 }
 
 BODY_RE = re.compile(r"<body>\s*(.*?)\s*</body>", re.S)

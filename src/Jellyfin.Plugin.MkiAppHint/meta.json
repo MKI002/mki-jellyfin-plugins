@@ -1,0 +1,11 @@
+{
+  "guid": "07764254-c534-4789-8543-9fca8fc3cc37",
+  "name": "MKI App Hint",
+  "overview": "Tells people watching in a browser when the Jellyfin app would play their video without transcoding, and only then.",
+  "description": "When a video is transcoded in the web client, a small card in the player says that the app would play it in original quality, with a button to the right app for the device. It only appears when that is true: the plugin lets Jellyfin plan the same file, with the same audio and subtitles, for the app, and on phones it asks whether the device has a decoder for it. It stays quiet on TVs and inside apps, for a lower quality or a bitrate limit, when only the audio or the container is converted, and whenever it is not sure. Each person sees it at most once a week (adjustable) and can turn it off for themselves. Off after installing; an administrator can try it alone first.",
+  "owner": "MKI",
+  "category": "General",
+  "targetAbi": "12.0.0.0",
+  "version": "1.0.0.0",
+  "changelog": "First version."
+}

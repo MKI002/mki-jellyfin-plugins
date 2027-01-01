@@ -12,10 +12,10 @@
   &nbsp;·&nbsp; <a href="docs/development.md">Development</a>
 </p>
 
-Seven plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
+Eight plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
 a single thing Jellyfin leaves to you: a home screen without a banner, the same movie listed
 twice, a second site for requests, a Continue Watching row that never empties, a 4K file
-transcoded for a laptop, passwords with no rules, and a sign-in page that shows nothing.
+transcoded for a laptop, a browser that transcodes what the app would just play, passwords with no rules, and a sign-in page that shows nothing.
 
 Each has a settings page with a live preview or a plain account of what it is about to change.
 
@@ -119,6 +119,26 @@ It only switches when both files are the same cut and the Full HD one has the au
 
 <sub><a href="https://mki002.github.io/mki-jellyfin-plugins/screenfit.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiScreenFit#readme">Everything it does</a></sub>
 
+### A nudge to the app, only when it helps
+
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiAppHint"><img src="src/Jellyfin.Plugin.MkiAppHint/logo.png?v=1.0.0" alt="MKI App Hint" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiAppHint">MKI App Hint</a></b><br>
+      Many videos transcode only because someone watches in a browser. App Hint tells them that the app would play this one in original quality, with a button to the right app for their device.
+    </td>
+  </tr>
+</table>
+
+Before it says anything, Jellyfin plans the same file for that app, and phones are asked whether they have a decoder for it. If the app would transcode too, if a lower quality was picked, or if someone is on a TV or already in an app, nothing shows. It is a small card in the corner of the player, at most once a week per person, and "Don't show again" means it.
+
+![The hint's settings and a live preview of the card in the player](docs/readme/apphint.png)
+
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/apphint.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiAppHint#readme">Everything it does</a></sub>
+
 ### Seerr without leaving Jellyfin
 
 <table>
@@ -182,16 +202,17 @@ Pick one of the ready-made profiles or build your own, for everyone or per user.
 ## Before you install
 
 - **Jellyfin 12 only** (plugin ABI `12.0.0.0`). Older servers do not list the plugins.
-- **Six of the seven add a small script to the Jellyfin web client** by writing to its
+- **Seven of the eight add a small script to the Jellyfin web client** by writing to its
   `index.html`; only Merge Versions does not. The Jellyfin process needs write access to the web
-  folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit and
-  Login Showcase add their script only while one of their parts is switched on. Password Policy
+  folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit,
+  Login Showcase and App Hint add their script only while they are, or one of their parts is, switched on. Password Policy
   always adds its script: its sign-in dialog and popups switch on only while a profile is
   assigned or a password change is pending, and otherwise it adds nothing but the
   administrator's shortcut on user pages. Uninstalling removes it.
 - **What shows in the web client shows in apps built on it**: browsers, the desktop app, the
   phone apps. Apps with their own interface (Android TV, Swiftfin, Findroid, Roku) do not get
-  the banner, the Remove button or the sign-in showcase. What happens on the server works for
+  the banner, the Remove button or the sign-in showcase. App Hint is the exception: it shows only
+  in a real browser, never in an app. What happens on the server works for
   every app: merged versions, password rules, the daily cleanup, and Screen Fit with a setting
   per device.
 - **Seerr Bridge**, and the trending source of Media Hero, need a running
@@ -202,7 +223,7 @@ Pick one of the ready-made profiles or build your own, for everyone or per user.
 
 ## How they are made
 
-All seven settings pages share one design kit, save every change by themselves with an undo, and
+All eight settings pages share one design kit, save every change by themselves with an undo, and
 are published as clickable demos built from the same files Jellyfin loads. Every update goes
 through the checks in [`RELEASING.md`](RELEASING.md) before it is released: a security review
 against a written list, a personal-data scan, a version and changelog check. CI enforces what a
