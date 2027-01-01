@@ -8,10 +8,6 @@
     "src/Jellyfin.Plugin.MkiLoginShowcase/Api/LoginShowcaseController.cs::GetImage",
     "src/Jellyfin.Plugin.MkiLoginShowcase/Api/LoginShowcaseController.cs::GetScript",
     "src/Jellyfin.Plugin.MkiLoginShowcase/Api/LoginShowcaseController.cs::GetShowcase",
-    "src/Jellyfin.Plugin.MkiPasswordPolicy/Api/PasswordPolicyController.cs::Change",
-    "src/Jellyfin.Plugin.MkiPasswordPolicy/Api/PasswordPolicyController.cs::ChangeRules",
-    "src/Jellyfin.Plugin.MkiPasswordPolicy/Api/PasswordPolicyController.cs::GetChangePage",
-    "src/Jellyfin.Plugin.MkiPasswordPolicy/Api/PasswordPolicyController.cs::GetScript",
     "src/Jellyfin.Plugin.MkiScreenFit/Api/ScreenFitController.cs::GetScript",
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::GetScript",
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::GetStyle",
@@ -20,7 +16,6 @@
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::RepositoryPackage"
   ],
   "requestMiddleware": [
-    "src/Jellyfin.Plugin.MkiPasswordPolicy/Services/LoginGate.cs::LoginGate",
     "src/Jellyfin.Plugin.SeerrBridge/Services/LegacyAuthHeader.cs::LegacyAuthHeader",
     "src/Jellyfin.Plugin.SeerrBridge/Services/SsoBridge.cs::SsoBridge"
   ],

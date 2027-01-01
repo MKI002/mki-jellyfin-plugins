@@ -62,7 +62,6 @@ The [Release workflow](../.github/workflows/release.yml) builds every plugin who
     ├── Jellyfin.Plugin.MkiContinueWatching/
     ├── Jellyfin.Plugin.MkiLoginShowcase/
     ├── Jellyfin.Plugin.MkiMergeVersions/
-    ├── Jellyfin.Plugin.MkiPasswordPolicy/
     ├── Jellyfin.Plugin.MkiScreenFit/
     └── Jellyfin.Plugin.SeerrBridge/
         ├── meta.json                name, description, version and changelog

@@ -42,8 +42,8 @@ pull request.
   authorization is on. A per-user gate checks all of them and fails closed when they disagree.
 - **Middleware order.** Plugin middleware runs in alphabetical plugin order. A gate must not rely on another plugin's
   middleware having run first. Wrap request middleware in try/catch so a failure falls through to Jellyfin.
-- **Anonymous endpoints.** Only static files and the password change flow are anonymous. A new one needs a reason, and
-  an entry in `build/security-baseline.json` after review. The same goes for a new `IStartupFilter`, for an MVC
+- **Anonymous endpoints.** Only static files, the sign-in showcase and the plugin repository are anonymous. A new one
+  needs a reason, and an entry in `build/security-baseline.json` after review. The same goes for a new `IStartupFilter`, for an MVC
   filter or convention (`IActionFilter`, `ActionFilterAttribute`, `IFilterFactory` and the like) that wraps
   Jellyfin's own API actions, and for every place that adds one to MVC (`Configure<MvcOptions>`, `Filters.Add`).
 - **Device ids.** Jellyfin takes the device id from the request header, not from the sign-in. Anything stored per

@@ -12,10 +12,11 @@
   &nbsp;·&nbsp; <a href="docs/development.md">Development</a>
 </p>
 
-Eight plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
+Seven plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
 a single thing Jellyfin leaves to you: a home screen without a banner, the same movie listed
 twice, a second site for requests, a Continue Watching row that never empties, a 4K file
-transcoded for a laptop, a browser that transcodes what the app would just play, passwords with no rules, and a sign-in page that shows nothing.
+transcoded for a laptop, a browser that transcodes what the app would just play, and a sign-in
+page that shows nothing.
 
 Each has a settings page with a live preview or a plain account of what it is about to change.
 
@@ -179,42 +180,19 @@ It can also clear, once a day, what each person has not played for a set number 
 
 <sub><a href="https://mki002.github.io/mki-jellyfin-plugins/continuewatching.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiContinueWatching#readme">Everything it does</a></sub>
 
-### Password rules that hold on every device
-
-<table>
-  <tr>
-    <td width="300" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiPasswordPolicy"><img src="src/Jellyfin.Plugin.MkiPasswordPolicy/logo.png?v=1.0.0" alt="MKI Password Policy" width="300"></a>
-    </td>
-    <td valign="top">
-      <b><a href="src/Jellyfin.Plugin.MkiPasswordPolicy">MKI Password Policy</a></b><br>
-      Jellyfin accepts any password, including none. Password Policy checks new passwords on the server, so the rules apply in every app and not only in the browser.
-    </td>
-  </tr>
-</table>
-
-Pick one of the ready-made profiles or build your own, for everyone or per user. An administrator can require a new password from one person or from all, at once or with a few days' notice. After the deadline that account cannot sign in on any device until the password is set. Accounts without a password are locked until they get a temporary one. Nothing changes for anyone until you assign a profile or ask for a new password, and no password is ever stored or logged.
-
-![The ready-made profiles side by side, from no rules to passphrase](docs/readme/passwordpolicy.png)
-
-<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/passwordpolicy.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiPasswordPolicy#readme">Everything it does</a></sub>
-
 ## Before you install
 
 - **Jellyfin 12 only** (plugin ABI `12.0.0.0`). Older servers do not list the plugins.
-- **Seven of the eight add a small script to the Jellyfin web client** by writing to its
+- **Six of the seven add a small script to the Jellyfin web client** by writing to its
   `index.html`; only Merge Versions does not. The Jellyfin process needs write access to the web
   folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit,
-  Login Showcase and App Hint add their script only while they are, or one of their parts is, switched on. Password Policy
-  always adds its script: its sign-in dialog and popups switch on only while a profile is
-  assigned or a password change is pending, and otherwise it adds nothing but the
-  administrator's shortcut on user pages. Uninstalling removes it.
+  Login Showcase and App Hint add their script only while they, or one of their parts, are
+  switched on. Uninstalling removes it.
 - **What shows in the web client shows in apps built on it**: browsers, the desktop app, the
   phone apps. Apps with their own interface (Android TV, Swiftfin, Findroid, Roku) do not get
   the banner, the Remove button or the sign-in showcase. App Hint is the exception: it shows only
-  in a real browser, never in an app. What happens on the server works for
-  every app: merged versions, password rules, the daily cleanup, and Screen Fit with a setting
-  per device.
+  in a real browser, never in an app. What happens on the server works for every app: merged
+  versions, the daily cleanup, and Screen Fit with a setting per device.
 - **Seerr Bridge**, and the trending source of Media Hero, need a running
   [Seerr](https://github.com/seerr-team/seerr) and its API key.
 - **English only.** The settings pages and everything the plugins show are in English.
@@ -223,7 +201,7 @@ Pick one of the ready-made profiles or build your own, for everyone or per user.
 
 ## How they are made
 
-All eight settings pages share one design kit, save every change by themselves with an undo, and
+All seven settings pages share one design kit, save every change by themselves with an undo, and
 are published as clickable demos built from the same files Jellyfin loads. Every update goes
 through the checks in [`RELEASING.md`](RELEASING.md) before it is released: a security review
 against a written list, a personal-data scan, a version and changelog check. CI enforces what a
