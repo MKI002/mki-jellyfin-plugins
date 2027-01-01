@@ -1,5 +1,24 @@
 [
   {
+    "guid": "07764254-c534-4789-8543-9fca8fc3cc37",
+    "name": "MKI App Hint",
+    "overview": "Tells people watching in a browser when the Jellyfin app would play their video without transcoding, and only then.",
+    "description": "When a video is transcoded in the web client, a small card in the player says that the app would play it in original quality, with a button to the right app for the device. It only appears when that is true: the plugin lets Jellyfin plan the same file, with the same audio and subtitles, for the app, and on phones it asks whether the device has a decoder for it. It stays quiet on TVs and inside apps, for a lower quality or a bitrate limit, when only the audio or the container is converted, and whenever it is not sure. Each person sees it at most once a week (adjustable) and can turn it off for themselves. Off after installing; an administrator can try it alone first.",
+    "owner": "MKI",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiAppHint/logo.png",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "First version.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.21.0/mkiapphint_1.0.0.0.zip",
+        "checksum": "bc43a483171e74ab808a7b81cb6fa19a",
+        "timestamp": "2027-01-01T23:25:51Z"
+      }
+    ]
+  },
+  {
     "guid": "bfc7b26a-b0fb-4040-944c-c9417ac73c54",
     "name": "MKI Continue Watching Cleanup",
     "overview": "A Remove button on Continue Watching cards, and an optional cleanup of items nobody has touched for a while.",
