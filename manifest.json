@@ -1,5 +1,24 @@
 [
   {
+    "guid": "5d0c7e52-8f0b-4b7e-9a63-2c1f4e7ab946",
+    "name": "MKI 4K Access",
+    "overview": "4K only for the people you check. Everyone else sees and plays the smaller version.",
+    "description": "Check the people who may have 4K, in a panel that shows every user with their profile picture. Administrators have it from the start, everyone else does not, including users you add later. They get the smaller version of a movie or episode: the 4K one is missing from their version picker, lists, playback and downloads, in every app, because the server leaves it out. No second library is needed, and with MKI Merge Versions 1.6 or newer a movie stays one entry for everyone. A title that exists only in 4K is hidden from people without 4K; the settings page names those titles. It uses Jellyfin's own blocked tags, so the rule holds even while the plugin is not running. Starts turned off; turning it off or uninstalling gives everyone 4K back.",
+    "owner": "MKI",
+    "category": "General",
+    "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiUhdAccess/logo.png",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "First version.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.22.0/mkiuhdaccess_1.0.0.0.zip",
+        "checksum": "dc80a8613b3ae19bc396732da30c8806",
+        "timestamp": "2027-01-01T23:39:45Z"
+      }
+    ]
+  },
+  {
     "guid": "07764254-c534-4789-8543-9fca8fc3cc37",
     "name": "MKI App Hint",
     "overview": "Tells people watching in a browser when the Jellyfin app would play their video without transcoding, and only then.",
@@ -164,6 +183,14 @@
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiMergeVersions/logo.png",
     "versions": [
+      {
+        "version": "1.6.0.0",
+        "changelog": "Works with MKI 4K Access: a movie stays one entry when its 4K file is hidden from some people. Versions are now linked whenever the leading one is open to everyone who may see any of them, and Jellyfin offers each person only the versions they may open. Before, versions that not everyone could see always stayed separate entries.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.22.0/mkimergeversions_1.6.0.0.zip",
+        "checksum": "4f94bf90df41e5104778eea465501b26",
+        "timestamp": "2027-01-01T23:39:45Z"
+      },
       {
         "version": "1.5.1.0",
         "changelog": "The version picker now says HDR instead of PQ. PQ is the technical name of the brightness curve in HDR video, so both mean the same. Your files are not renamed.",
