@@ -28,7 +28,7 @@ The sign-in page is shown before anyone signs in, so everything it gets is publi
 | Title names | Only when you turn them on, and only for Backdrop Spotlight with the neon sign-in card, the one look that shows them, for the backdrops it shows. Turning them on while the showcase is live asks first. |
 | Library size | Only when you turn it on, and only for Flip Mosaic, the one style that shows it. It counts only the titles the sign-in page may show. |
 
-Signing in itself is not touched: the form, Quick Connect, Forgot Password, visible user tiles and other plugins on the sign-in page (such as [MKI Password Policy](../Jellyfin.Plugin.MkiPasswordPolicy)'s password change dialog) work as before. The showcase sits behind the page and takes no clicks.
+Signing in itself is not touched: the form, Quick Connect, Forgot Password, visible user tiles and other plugins on the sign-in page work as before. The showcase sits behind the page and takes no clicks.
 
 ## Setup
 
