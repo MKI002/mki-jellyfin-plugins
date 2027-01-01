@@ -100,6 +100,8 @@ async function stills(browser) {
   sizes.continuewatching = await clip(s.page, "continuewatching", ["Remove button", "Auto cleanup"]);
   await s.go("screenfit");
   sizes.screenfit = await clip(s.page, "screenfit", ["Devices"], { maxHeight: 560 });
+  await s.go("uhdaccess");
+  sizes.uhdaccess = await clip(s.page, "uhdaccess", ["Who gets 4K"]);
   await s.go("apphint");
   sizes.apphint = await clip(s.page, "apphint", ["The hint", "Preview"]);
   // The sign-in showcase in each of its four styles.

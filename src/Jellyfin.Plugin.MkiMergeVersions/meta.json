@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.5.1.0",
-  "changelog": "The version picker now says HDR instead of PQ. PQ is the technical name of the brightness curve in HDR video, so both mean the same. Your files are not renamed."
+  "version": "1.6.0.0",
+  "changelog": "Works with MKI 4K Access: a movie stays one entry when its 4K file is hidden from some people. Versions are now linked whenever the leading one is open to everyone who may see any of them, and Jellyfin offers each person only the versions they may open. Before, versions that not everyone could see always stayed separate entries."
 }
