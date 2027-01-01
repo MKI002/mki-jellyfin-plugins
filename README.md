@@ -125,7 +125,7 @@ It only switches when both files are the same cut and the Full HD one has the au
 <table>
   <tr>
     <td width="300" valign="top">
-      <a href="src/Jellyfin.Plugin.MkiAppHint"><img src="src/Jellyfin.Plugin.MkiAppHint/logo.png?v=1.0.0" alt="MKI App Hint" width="300"></a>
+      <a href="src/Jellyfin.Plugin.MkiAppHint"><img src="src/Jellyfin.Plugin.MkiAppHint/logo.png?v=1.0.1" alt="MKI App Hint" width="300"></a>
     </td>
     <td valign="top">
       <b><a href="src/Jellyfin.Plugin.MkiAppHint">MKI App Hint</a></b><br>
