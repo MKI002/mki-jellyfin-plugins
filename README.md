@@ -12,11 +12,11 @@
   &nbsp;·&nbsp; <a href="docs/development.md">Development</a>
 </p>
 
-Seven plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
+Eight plugins for [Jellyfin](https://jellyfin.org) 12, installed from one address. Each one fixes
 a single thing Jellyfin leaves to you: a home screen without a banner, the same movie listed
 twice, a second site for requests, a Continue Watching row that never empties, a 4K file
-transcoded for a laptop, a browser that transcodes what the app would just play, and a sign-in
-page that shows nothing.
+transcoded for a laptop, 4K that is open to everyone or to nobody, a browser that transcodes
+what the app would just play, and a sign-in page that shows nothing.
 
 Each has a settings page with a live preview or a plain account of what it is about to change.
 
@@ -120,6 +120,26 @@ It only switches when both files are the same cut and the Full HD one has the au
 
 <sub><a href="https://mki002.github.io/mki-jellyfin-plugins/screenfit.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiScreenFit#readme">Everything it does</a></sub>
 
+### 4K only for the people you choose
+
+<table>
+  <tr>
+    <td width="300" valign="top">
+      <a href="src/Jellyfin.Plugin.MkiUhdAccess"><img src="src/Jellyfin.Plugin.MkiUhdAccess/logo.png?v=1.0.0" alt="MKI 4K Access" width="300"></a>
+    </td>
+    <td valign="top">
+      <b><a href="src/Jellyfin.Plugin.MkiUhdAccess">MKI 4K Access</a></b><br>
+      Jellyfin can hide a whole library from someone, but not the 4K version of a movie. 4K Access can: check the people who may have 4K, and everyone else gets the smaller version of the same entry.
+    </td>
+  </tr>
+</table>
+
+Administrators have 4K from the start, everyone else does not, including users you add later. The server leaves the 4K file out of the version picker, lists, playback and downloads, so it holds in every app, on TVs too. Nobody needs a second library: with Merge Versions, a movie stays one entry for everyone. Titles that exist only in 4K are hidden from people without 4K, and the settings page names them. Turning it off gives everyone 4K back.
+
+![The control panel: every user with their profile picture and a check mark for 4K](docs/readme/uhdaccess.png)
+
+<sub><a href="https://mki002.github.io/mki-jellyfin-plugins/uhdaccess.html">Try its settings page</a> · <a href="src/Jellyfin.Plugin.MkiUhdAccess#readme">Everything it does</a></sub>
+
 ### A nudge to the app, only when it helps
 
 <table>
@@ -183,16 +203,16 @@ It can also clear, once a day, what each person has not played for a set number 
 ## Before you install
 
 - **Jellyfin 12 only** (plugin ABI `12.0.0.0`). Older servers do not list the plugins.
-- **Six of the seven add a small script to the Jellyfin web client** by writing to its
-  `index.html`; only Merge Versions does not. The Jellyfin process needs write access to the web
-  folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit,
+- **Six of the eight add a small script to the Jellyfin web client** by writing to its
+  `index.html`; Merge Versions and 4K Access do not. The Jellyfin process needs write access to
+  the web folder for that. The official Docker image has it. Continue Watching Cleanup, Screen Fit,
   Login Showcase and App Hint add their script only while they, or one of their parts, are
   switched on. Uninstalling removes it.
 - **What shows in the web client shows in apps built on it**: browsers, the desktop app, the
   phone apps. Apps with their own interface (Android TV, Swiftfin, Findroid, Roku) do not get
   the banner, the Remove button or the sign-in showcase. App Hint is the exception: it shows only
   in a real browser, never in an app. What happens on the server works for every app: merged
-  versions, the daily cleanup, and Screen Fit with a setting per device.
+  versions, 4K access, the daily cleanup, and Screen Fit with a setting per device.
 - **Seerr Bridge**, and the trending source of Media Hero, need a running
   [Seerr](https://github.com/seerr-team/seerr) and its API key.
 - **English only.** The settings pages and everything the plugins show are in English.
@@ -201,7 +221,7 @@ It can also clear, once a day, what each person has not played for a set number 
 
 ## How they are made
 
-All seven settings pages share one design kit, save every change by themselves with an undo, and
+All eight settings pages share one design kit, save every change by themselves with an undo, and
 are published as clickable demos built from the same files Jellyfin loads. Every update goes
 through the checks in [`RELEASING.md`](RELEASING.md) before it is released: a security review
 against a written list, a personal-data scan, a version and changelog check. CI enforces what a
