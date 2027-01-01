@@ -121,9 +121,9 @@ public class MergeService
 	}
 
 	// Who may open this entry: one mark per user, from Jellyfin's own check (libraries, parental rating, tags).
-	// Versions are only ever linked when this is the same for all of them. A linked version shows up in the
-	// other's played state and media sources, so a user could otherwise reach a file they are not allowed to see,
-	// e.g. a 4K copy in a library only adults can open.
+	// Versions are only linked behind an entry that everyone who may open any of them may open too. Jellyfin offers
+	// each user only the versions they may open (MediaSourceManager.GetStaticMediaSources), so a hidden 4K copy stays
+	// hidden from them, and nobody loses the movie because the entry it hides behind is closed to them.
 	private string Visibility(BaseItem item, IReadOnlyList<User> users)
 	{
 		StringBuilder sb = new StringBuilder(users.Count);
@@ -142,6 +142,30 @@ public class MergeService
 			sb.Append(visible ? '1' : '0');
 		}
 		return sb.ToString();
+	}
+
+	// Everyone who may open "other" may open "lead" too. An unknown answer covers nothing and is covered by nothing.
+	private static bool Covers(string lead, string other)
+	{
+		if (lead.StartsWith('?') || other.StartsWith('?') || lead.Length != other.Length)
+		{
+			return false;
+		}
+		for (int i = 0; i < lead.Length; i++)
+		{
+			if (other[i] == '1' && lead[i] != '1')
+			{
+				return false;
+			}
+		}
+		return true;
+	}
+
+	// The version that should lead: the best one by choice among those that everyone who may open any version may open.
+	// Null when there is none, for example two libraries that share no user.
+	private static Video? Lead(IReadOnlyCollection<Video> versions, IReadOnlyDictionary<Guid, string> audience, PrimaryChoice choice)
+	{
+		return OrderByChoice(versions, choice).FirstOrDefault((Video v) => versions.All((Video o) => Covers(audience[((BaseItem)v).Id], audience[((BaseItem)o).Id])));
 	}
 
 	public async Task<Result?> RunAsync(bool dryRun, bool fixPrimaryOrder, PrimaryChoice choice, IProgress<double>? progress, bool wait, bool afterQuiet, CancellationToken ct)
@@ -184,7 +208,7 @@ public class MergeService
 		int rebuilt = 0;
 		int errors = 0;
 
-		// Existing links first: versions that no longer share the same audience are taken apart again.
+		// Existing links first: a version that someone may open who may not open the leading one is taken out again.
 		int split = 0;
 		foreach (Video primary in movies.Where((Video x) => !x.PrimaryVersionId.HasValue && x.LinkedAlternateVersions.Length != 0).ToList())
 		{
@@ -222,7 +246,7 @@ public class MergeService
 				value.Add(item);
 			}
 		}
-		List<List<Video>> work = new List<List<Video>>();
+		List<(List<Video> Versions, Video Lead)> work = new List<(List<Video> Versions, Video Lead)>();
 		foreach (KeyValuePair<string, List<Video>> group in dictionary.Where((KeyValuePair<string, List<Video>> g) => g.Value.Count > 1))
 		{
 			if (group.Value.Count > MaxVersions)
@@ -236,20 +260,31 @@ public class MergeService
 				_run.Keep(Title(group.Value[0]), group.Value.Count.ToString(CultureInfo.InvariantCulture) + " entries share the ID " + group.Key + ", so none were merged. Check their metadata.");
 				continue;
 			}
-			// Same audience and the same production year; otherwise the entries stay separate. An entry without a year
-			// only joins others without one: a wrong id is likelier than a missing year on a matched movie.
+			// The same production year; otherwise the entries stay separate. An entry without a year only joins others
+			// without one: a wrong id is likelier than a missing year on a matched movie.
 			Dictionary<Guid, string> audience = group.Value.ToDictionary((Video v) => ((BaseItem)v).Id, (Video v) => Visibility(v, users));
-			foreach (IGrouping<string, Video> part in group.Value.GroupBy((Video v) => audience[((BaseItem)v).Id] + "|" + Year(v)))
+			foreach (List<Video> part in group.Value.GroupBy(Year).Select((IGrouping<string, Video> g) => g.ToList()))
 			{
-				if (part.Count() > 1)
+				if (part.Count < 2)
 				{
-					work.Add(part.ToList());
+					continue;
 				}
-			}
-			if (audience.Values.Distinct().Count() > 1)
-			{
-				LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - not every user may see every version, those versions stay separate", new object[1] { ((BaseItem)group.Value[0]).Name });
-				_run.Keep(Title(group.Value[0]), "Not every user may see every version, so those versions stay separate.");
+				Video? lead = Lead(part, audience, choice);
+				if (lead != null)
+				{
+					work.Add((part, lead));
+					continue;
+				}
+				// No version is open to everyone: only those with the same audience go together.
+				foreach (List<Video> same in part.GroupBy((Video v) => audience[((BaseItem)v).Id]).Select((IGrouping<string, Video> g) => g.ToList()))
+				{
+					if (same.Count > 1)
+					{
+						work.Add((same, OrderByChoice(same, choice)[0]));
+					}
+				}
+				LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - no version is open to everyone who may see one of them, those versions stay separate", new object[1] { ((BaseItem)part[0]).Name });
+				_run.Keep(Title(part[0]), "No version is open to everyone who may see one of them, so those versions stay separate.");
 			}
 			if (group.Value.Select(Year).Distinct().Count() > 1)
 			{
@@ -264,19 +299,17 @@ public class MergeService
 			progress?.Report(50.0 * (double)i / (double)Math.Max(work.Count, 1));
 			try
 			{
-				List<Video> list2 = work[i];
-				Video lead = OrderByChoice(list2, choice)[0];
-				if (await RebuildAsync(list2, lead, dryRun, ct).ConfigureAwait(continueOnCapturedContext: false))
+				if (await RebuildAsync(work[i].Versions, work[i].Lead, dryRun, ct).ConfigureAwait(continueOnCapturedContext: false))
 				{
 					together++;
-					_run.Merge(Title(lead), Sizes(list2) + ". " + Size(lead) + " plays first.");
+					_run.Merge(Title(work[i].Lead), Sizes(work[i].Versions) + ". " + Size(work[i].Lead) + " plays first.");
 				}
 			}
 			catch (Exception ex) when (ex is not OperationCanceledException)
 			{
 				errors++;
-				LoggerExtensions.LogError(_log, ex, "MKI Merge: {Title} failed", new object[1] { ((BaseItem)work[i][0]).Name });
-				_run.Error(Title(work[i][0]), "Could not be merged. The Jellyfin log has the details.");
+				LoggerExtensions.LogError(_log, ex, "MKI Merge: {Title} failed", new object[1] { ((BaseItem)work[i].Lead).Name });
+				_run.Error(Title(work[i].Lead), "Could not be merged. The Jellyfin log has the details.");
 			}
 		}
 		if (fixPrimaryOrder)
@@ -297,17 +330,21 @@ public class MergeService
 				}
 				List<Video> list4 = new List<Video> { primary };
 				list4.AddRange(list3);
-				Video val = OrderByChoice(list4, choice)[0];
-				if (((BaseItem)val).Id.Equals(((BaseItem)primary).Id))
+				if (((BaseItem)OrderByChoice(list4, choice)[0]).Id.Equals(((BaseItem)primary).Id))
 				{
 					continue;
 				}
 				// A rebuild hands every version to the new primary entry, so the group must still pass the same checks as a
-				// new merge: same audience (an unknown answer counts as different) and the same production year.
-				if (list4.Select((Video v) => Visibility((BaseItem)(object)v, users)).Distinct().Count() > 1 || list4.Select(Year).Distinct().Count() > 1)
+				// new merge: a primary entry open to everyone who may see any version, and the same production year.
+				Video? val = list4.Select(Year).Distinct().Count() > 1 ? null : Lead(list4, list4.ToDictionary((Video v) => ((BaseItem)v).Id, (Video v) => Visibility((BaseItem)(object)v, users)), choice);
+				if (val == null)
 				{
-					LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - not every user may see every version, or the years differ; primary entry left as it is", new object[1] { ((BaseItem)primary).Name });
-					_run.Keep(Title(primary), "Not every user may see every version, or the years differ, so the primary version stays as it is.");
+					LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - no version is open to everyone who may see one of them, or the years differ; primary entry left as it is", new object[1] { ((BaseItem)primary).Name });
+					_run.Keep(Title(primary), "No version is open to everyone who may see one of them, or the years differ, so the primary version stays as it is.");
+					continue;
+				}
+				if (((BaseItem)val).Id.Equals(((BaseItem)primary).Id))
+				{
 					continue;
 				}
 				LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - primary entry is {Old}px, the {Choice} is {New}px. Rebuilding.", new object[4]
@@ -356,22 +393,22 @@ public class MergeService
 			select (v)).ToList();
 	}
 
-	// Removes linked versions whose audience differs from the primary entry's. Local versions (several files in
+	// Removes linked versions that someone may open who may not open the primary entry. Local versions (several files in
 	// one folder, which Jellyfin links itself) are not touched.
 	private async Task<bool> SplitAsync(Video primary, IReadOnlyList<User> users, bool dryRun, CancellationToken ct)
 	{
 		string expected = Visibility((BaseItem)(object)primary, users);
-		List<Video> mismatched = Linked(primary).Where((Video v) => Visibility((BaseItem)(object)v, users) != expected).ToList();
+		List<Video> mismatched = Linked(primary).Where((Video v) => !Covers(expected, Visibility((BaseItem)(object)v, users))).ToList();
 		if (mismatched.Count == 0)
 		{
 			return false;
 		}
-		LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - {Count} linked version(s) are not visible to the same users, unlinking them", new object[2]
+		LoggerExtensions.LogInformation(_log, "MKI Merge: {Title} - {Count} linked version(s) are open to people who may not see the primary one, unlinking them", new object[2]
 		{
 			((BaseItem)primary).Name,
 			mismatched.Count
 		});
-		string unlinked = (mismatched.Count == 1 ? "1 version" : mismatched.Count.ToString(CultureInfo.InvariantCulture) + " versions") + " out of the entry, because not every user may see every version.";
+		string unlinked = (mismatched.Count == 1 ? "1 version" : mismatched.Count.ToString(CultureInfo.InvariantCulture) + " versions") + " out of the entry, because someone who may open it may not open the primary version.";
 		if (dryRun)
 		{
 			_run.Unlink(Title(primary), unlinked);

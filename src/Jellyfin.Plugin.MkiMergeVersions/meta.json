@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.6.0.0",
+  "version": "1.7.0.0",
   "changelog": "The settings page now keeps the last 50 runs, however long ago they were: which movies were merged, switched, split or left alone, and when. Before, it only read today's Jellyfin log, so the list was empty after midnight. Runs that find nothing new are only counted, so they never push a real merge out of the list. The list starts filling with the first run after this update."
 }

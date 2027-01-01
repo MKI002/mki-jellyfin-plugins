@@ -1,4 +1,4 @@
-<img src="logo.png?v=1.0.0" alt="MKI App Hint" width="100%">
+<img src="logo.png?v=1.0.1" alt="MKI App Hint" width="100%">
 
 # MKI App Hint
 

@@ -1,0 +1,11 @@
+{
+  "guid": "5d0c7e52-8f0b-4b7e-9a63-2c1f4e7ab946",
+  "name": "MKI 4K Access",
+  "overview": "4K only for the people you check. Everyone else sees and plays the smaller version.",
+  "description": "Check the people who may have 4K, in a panel that shows every user with their profile picture. Administrators have it from the start, everyone else does not, including users you add later. They get the smaller version of a movie or episode: the 4K one is missing from their version picker, lists, playback and downloads, in every app, because the server leaves it out. No second library is needed, and with MKI Merge Versions 1.6 or newer a movie stays one entry for everyone. A title that exists only in 4K is hidden from people without 4K; the settings page names those titles. It uses Jellyfin's own blocked tags, so the rule holds even while the plugin is not running. Starts turned off; turning it off or uninstalling gives everyone 4K back.",
+  "owner": "MKI",
+  "category": "General",
+  "targetAbi": "12.0.0.0",
+  "version": "1.0.0.0",
+  "changelog": "First version."
+}
