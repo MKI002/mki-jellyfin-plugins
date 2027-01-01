@@ -28,7 +28,7 @@
         'opacity:0;transform:translateY(-.6em);transition:opacity .25s,transform .25s}',
         '.mkiah.is-on{opacity:1;transform:none}',
         '.mkiah__row{display:flex;gap:.8em;align-items:flex-start}',
-        '.mkiah__pic{flex:none;font-size:1.7em;line-height:1.1}',
+        '.mkiah__pic{flex:none;display:grid;place-items:center;width:2.5em;height:2.5em;border-radius:.6em;background:rgba(0,164,220,.18);color:#4cc4ee}.mkiah__pic svg{width:1.5em;height:1.5em}',
         '.mkiah__text{flex:1 1 auto;min-width:0;margin:0;overflow-wrap:anywhere}',
         '.mkiah__x{flex:none;width:44px;height:44px;margin:-.75em -.8em -.5em -.4em;padding:0;border:0;border-radius:50%;background:none;color:rgba(255,255,255,.75);font:inherit;font-size:1.5em;line-height:1;cursor:pointer}',
         '.mkiah__x:hover{color:#fff}',
@@ -46,13 +46,24 @@
     function node(tag, cls, text) { var n = document.createElement(tag); if (cls) n.className = cls; if (text != null) n.textContent = text; return n; }
     function button(cls, text, onClick) { var b = node('button', cls, text); b.type = 'button'; b.mkiAct = onClick; b.addEventListener('click', onClick); return b; }
 
-    /* o: { appName, link, note, message, server, onGet, onNever, onClose } */
+    /* a phone or a computer screen with a download arrow: get the app for this device */
+    function picture(mobile) {
+        var box = node('span', 'mkiah__pic'), ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg'), path = document.createElementNS(ns, 'path');
+        svg.setAttribute('viewBox', '0 0 24 24'); svg.setAttribute('fill', 'none'); svg.setAttribute('stroke', 'currentColor'); svg.setAttribute('stroke-width', '2');
+        svg.setAttribute('stroke-linecap', 'round'); svg.setAttribute('stroke-linejoin', 'round');
+        path.setAttribute('d', mobile ? 'M8 2h8a2 2 0 0 1 2 2v16a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2zM12 7v7M9.3 11.5 12 14.2l2.7-2.7M11 18.5h2'
+            : 'M4 3h16a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2zM12 6.3v6.5M9.2 10.2 12 13l2.8-2.8M8 21h8M12 17v4');
+        svg.appendChild(path); box.appendChild(svg);
+        return box;
+    }
+
+    /* o: { mobile, appName, link, note, message, server, onGet, onNever, onClose } */
     function card(o) {
         if (!document.getElementById('mkiahCss')) {
             var style = node('style', null, css); style.id = 'mkiahCss';
             document.head.appendChild(style);
         }
-        var c = node('div', 'mkiah'), row = node('div', 'mkiah__row'), pic = node('span', 'mkiah__pic', '\ud83c\udf7f');
+        var c = node('div', 'mkiah'), row = node('div', 'mkiah__row'), pic = picture(o.mobile);
         c.setAttribute('role', 'region'); c.setAttribute('aria-label', T.get);
         pic.setAttribute('aria-hidden', 'true');
         var text = node('p', 'mkiah__text', (o.message || T.appCan).split('{app}').join(o.appName));
@@ -156,7 +167,7 @@
             if (r.Answer === 'ask' && !decoder) return askDecoder(r.Question).then(function (d) { if (mine === run) ask(d); });
             if (r.Answer !== 'wait') mine.done = true;
             if (r.Answer === 'show') show(r);
-        }).then(null, function () { mine.busy = false; mine.done = true; });
+        }).then(null, function () { mine.busy = false; /* asked again at the next step */ });
     }
 
     /* once a second while a video plays; each video is asked about until there is an answer, a few times at most */
@@ -164,7 +175,8 @@
         var v = playing();
         if (!v) { run = null; hide(); return; }
         if (!run || run.src !== v.currentSrc) { run = { src: v.currentSrc, seconds: 0, asked: 0, busy: false, done: !signedIn() }; hide(); }
-        if (run.done || run.busy || v.paused || document.hidden) return;
+        /* an iPhone's own full screen and picture-in-picture cover the page: wait until the card can be seen */
+        if (run.done || run.busy || v.paused || document.hidden || v.webkitDisplayingFullscreen || document.pictureInPictureElement === v) return;
         run.seconds++;
         if (run.seconds >= ASK_AT[run.asked]) { run.asked++; ask(); }
         if (run.asked >= ASK_AT.length && !run.busy) run.done = true;
@@ -173,7 +185,7 @@
     function show(r) {
         hide();
         var timer = 0, c = card({
-            appName: r.AppName, link: r.Link, note: r.Note, message: r.Message, server: api().serverAddress(),
+            appName: r.AppName, link: r.Link, note: r.Note, message: r.Message, server: api().serverAddress(), mobile: device === 'ios' || device === 'android',
             onGet: function () { seen('opened'); opened = true; clearTimeout(timer); },
             onNever: function () { seen('never'); hide(); },
             onClose: hide

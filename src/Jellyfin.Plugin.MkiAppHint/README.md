@@ -38,6 +38,8 @@ The text can be replaced with your own, for example in your users' language. `{a
 ## Notes
 
 - The web client script is written to Jellyfin's `index.html` only while the hint is on, and taken out again when it is off or the plugin is uninstalled.
+- It is part of the web client, so it reaches every browser that plays from this server, and a browser that was already open needs one reload. An iPhone's own full screen and picture-in-picture cover web pages; the card then waits until the video is back in the page.
+- Jellyfin's built-in messages are not used because they cannot hold a button: a toast is plain text for about three seconds, and the other kind is a dialog over the video.
 - The browser sends which kind of device it is and, if asked, whether it has a decoder for the file. Who is watching, and what, comes from the sign-in on the server. Nothing leaves your server; the links go to GitHub, Flathub, Google Play and the App Store only when someone presses them.
 - When and how often each person saw the hint is kept in the plugin's configuration folder. The recent checks are kept in memory only.
 - What an app can play is judged from the apps' own published code and default settings. Someone who changed an app's player settings may see a different result.

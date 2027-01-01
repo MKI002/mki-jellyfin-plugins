@@ -1791,7 +1791,7 @@ function preview() {
     var app = data.Apps.filter(function (a) { return a.Platform === pick; })[0], stage = $('#ahStage');
     withCard().then(function (card) {
         function again() { setTimeout(preview, 1200); }
-        var c = card({ appName: app.Name, link: app.Link, note: app.Note, message: String(kit.read('Message') || '').trim(), server: /^https?:/.test(ApiClient.serverAddress()) ? ApiClient.serverAddress() : 'https://jellyfin.example.org',
+        var c = card({ mobile: pick !== 'windows', appName: app.Name, link: app.Link, note: app.Note, message: String(kit.read('Message') || '').trim(), server: /^https?:/.test(ApiClient.serverAddress()) ? ApiClient.serverAddress() : 'https://jellyfin.example.org',
             onGet: function () {}, onNever: function () { c.classList.remove('is-on'); again(); }, onClose: function () { c.classList.remove('is-on'); again(); } });
         c.classList.add('is-on');
         stage.classList.toggle('ah-stage--phone', pick !== 'windows');
