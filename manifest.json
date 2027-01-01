@@ -184,6 +184,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiMergeVersions/logo.png",
     "versions": [
       {
+        "version": "1.7.0.0",
+        "changelog": "The settings page now keeps the last 50 runs, however long ago they were: which movies were merged, switched, split or left alone, and when. Before, it only read today's Jellyfin log, so the list was empty after midnight. Runs that find nothing new are only counted, so they never push a real merge out of the list. The list starts filling with the first run after this update.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.23.0/mkimergeversions_1.7.0.0.zip",
+        "checksum": "e3b62f19c7e794bfcf0a749100e99fb8",
+        "timestamp": "2027-01-01T23:42:03Z"
+      },
+      {
         "version": "1.6.0.0",
         "changelog": "Works with MKI 4K Access: a movie stays one entry when its 4K file is hidden from some people. Versions are now linked whenever the leading one is open to everyone who may see any of them, and Jellyfin offers each person only the versions they may open. Before, versions that not everyone could see always stayed separate entries.",
         "targetAbi": "12.0.0.0",
