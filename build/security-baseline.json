@@ -3,6 +3,7 @@
   "anonymousEndpoints": [
     "src/Jellyfin.Plugin.MediaHero/Api/MediaHeroController.cs::GetScript",
     "src/Jellyfin.Plugin.MediaHero/Api/MediaHeroController.cs::GetStyle",
+    "src/Jellyfin.Plugin.MkiAppHint/Api/AppHintController.cs::GetScript",
     "src/Jellyfin.Plugin.MkiContinueWatching/Api/ContinueWatchingController.cs::GetScript",
     "src/Jellyfin.Plugin.MkiLoginShowcase/Api/LoginShowcaseController.cs::GetImage",
     "src/Jellyfin.Plugin.MkiLoginShowcase/Api/LoginShowcaseController.cs::GetScript",

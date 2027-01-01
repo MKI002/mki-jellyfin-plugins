@@ -58,6 +58,7 @@ The [Release workflow](../.github/workflows/release.yml) builds every plugin who
 ├── .github/workflows/               CI build, release and demo site
 └── src/
     ├── Jellyfin.Plugin.MediaHero/
+    ├── Jellyfin.Plugin.MkiAppHint/
     ├── Jellyfin.Plugin.MkiContinueWatching/
     ├── Jellyfin.Plugin.MkiLoginShowcase/
     ├── Jellyfin.Plugin.MkiMergeVersions/
