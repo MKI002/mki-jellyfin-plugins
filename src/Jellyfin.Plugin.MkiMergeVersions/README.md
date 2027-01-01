@@ -12,10 +12,11 @@ Two resolutions, one entry. If a movie exists as 1080p and 2160p in separate fol
 - **Existing merges follow.** With *Apply to existing merges* on (the default), each run rebuilds earlier merges whose primary version does not match the choice, so switching from the highest resolution to 1080p switches every merged movie on the next run. Played state and resume points are shared across versions, and favourites, ratings and likes are carried over to the new primary version. Versions Jellyfin links itself (several files in one movie folder) are left to Jellyfin.
 - **Readable version names.** Jellyfin names versions after their files, so the picker can say `1080p][DV HDR10][Opus 7.1][AV1]-GROUP`. This plugin shows `1080p · DV HDR10 · Opus 7.1 · AV1` instead, in every app and for every movie with more than one version, including versions Jellyfin linked itself. A release group after the brackets only appears when it differs between the versions. The tag `PQ` is shown as `HDR`, which is what it means. Episodes keep Jellyfin's names, because the web client uses them to find the same version of the next episode. Only the displayed name changes, never the file, and it also applies during a dry run.
 - **Runs on its own.** A scheduled task (*Library → Merge movie versions (MKI)*) runs at startup and every hour, and an extra run starts once the library has been quiet for five minutes after changes.
-- **Dry run.** Log what would be merged without writing anything.
+- **Dry run.** List what would be merged without writing anything.
+- **Run history.** The settings page keeps the last 50 runs, however long ago they were: what was merged, switched, split or left alone, and when. It survives restarts and Jellyfin's daily log files. Runs that find nothing new are only counted, so they never push a real merge out of the list. Very long runs are shortened, and the entry says by how much. Only administrators can see it.
 
 ## Setup
 
 1. Install from the plugin catalog and restart Jellyfin.
-2. Open **Dashboard → Plugins → MKI Merge Versions**. Pick the primary version (1080p or highest resolution). Turn on the dry run first if you want to check the result in the Jellyfin log. Settings save as soon as you change them.
+2. Open **Dashboard → Plugins → MKI Merge Versions**. Pick the primary version (1080p or highest resolution). Turn on the dry run first if you want to see the result under *What the runs did* before anything changes. Settings save as soon as you change them.
 3. Click **Run now** or wait for the scheduled task.

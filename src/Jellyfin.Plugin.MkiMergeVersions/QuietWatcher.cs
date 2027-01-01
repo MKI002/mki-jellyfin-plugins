@@ -82,7 +82,7 @@ public class QuietWatcher : IHostedService, IDisposable
 			PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
 			LoggerExtensions.LogInformation((ILogger)(object)_log, "MKI Merge: library is quiet, merging", Array.Empty<object>());
 			// Skipped while the scheduled task is running; the watcher then tries again on its next tick.
-			if (await new MergeService(_library, _users, _userData, (ILogger)(object)_log).RunAsync(pluginConfiguration.DryRun, pluginConfiguration.FixPrimaryOrder, pluginConfiguration.PrimaryResolution, null, wait: false, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false) == null)
+			if (await new MergeService(_library, _users, _userData, (ILogger)(object)_log).RunAsync(pluginConfiguration.DryRun, pluginConfiguration.FixPrimaryOrder, pluginConfiguration.PrimaryResolution, null, wait: false, afterQuiet: true, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false) == null)
 			{
 				_dirty = true;
 			}

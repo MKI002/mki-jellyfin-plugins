@@ -12,6 +12,9 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
 	public static Plugin? Instance { get; private set; }
 
+	// What the last runs did, shown on the settings page.
+	public RunHistory History { get; }
+
 	public override string Name => "MKI Merge Versions";
 
 	public override string Description => "Merges movies that exist in several resolutions into a single entry. The highest resolution, or the version closest to 1080p if set so, becomes the primary entry.";
@@ -21,6 +24,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 	public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer, ILogger<Plugin> logger)
 		: base(applicationPaths, xmlSerializer)
 	{
+		History = new RunHistory(applicationPaths.PluginConfigurationsPath, logger);
 		Instance = this;
 		if (!DuplicateGuard.IsSuperseded)
 		{
