@@ -96,9 +96,6 @@ async function stills(browser) {
   await s.go("seerrbridge");
   await s.tab("Menu & search");
   sizes.seerrbridge = await clip(s.page, "seerrbridge", ["Requests button"]);
-  await s.go("passwordpolicy");
-  await s.tab("Profiles");
-  sizes.passwordpolicy = await clip(s.page, "passwordpolicy", ["Profile for all users"]);
   await s.go("continuewatching");
   sizes.continuewatching = await clip(s.page, "continuewatching", ["Remove button", "Auto cleanup"]);
   await s.go("screenfit");

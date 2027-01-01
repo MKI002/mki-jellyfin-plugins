@@ -47,9 +47,6 @@ STATIC = {
          (IMAGE_URL, IMAGE_URL + "    if (window.MkiDemo && MkiDemo.image) return MkiDemo.image(item, kind, width);\n")),
         ("Web/mediahero.css", "MediaHero/client.css", None),
     ],
-    "Jellyfin.Plugin.MkiPasswordPolicy": [
-        ("Web/client.js", "MkiPasswordPolicy/client.js", None),
-    ],
     "Jellyfin.Plugin.MkiLoginShowcase": [
         ("Web/login.js", "MkiLoginShowcase/login.js", None),
     ],
