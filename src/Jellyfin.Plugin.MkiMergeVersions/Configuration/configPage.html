@@ -730,6 +730,16 @@
 #MkiMergeConfigPage .mv-field + .mk-row .mk-row__label { font-size: .9rem; }
 #MkiMergeConfigPage .mk-field + .mv-field { margin-top: 14px; padding-top: 14px; border-top: 1px solid var(--mk-line); }
 
+/* who may play 4K */
+#MkiMergeConfigPage .mv-users { display: grid; grid-template-columns: repeat(auto-fill, minmax(210px, 1fr)); gap: 10px; }
+#MkiMergeConfigPage .mv-user .mv-modeopt__card { align-items: center; }
+#MkiMergeConfigPage .mv-user__pic { flex: none; width: 42px; height: 42px; border-radius: 50%; overflow: hidden; display: grid; place-items: center; background: var(--mk-surface-3); color: var(--mk-dim); font-weight: 700; }
+#MkiMergeConfigPage .mv-user__pic img { display: block; width: 100%; height: 100%; object-fit: cover; }
+#MkiMergeConfigPage .mv-user .mv-modeopt__text b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#MkiMergeConfigPage .mv-user .mv-modeopt__check { visibility: visible; color: var(--mk-faint); }
+#MkiMergeConfigPage .mv-user input:checked + .mv-modeopt__card .mv-modeopt__check { color: var(--mk-a1-ink); }
+#MkiMergeConfigPage .mv-users + .mk-msg + .mk-note { margin-top: 14px; }
+
 /* when it runs */
 #MkiMergeConfigPage .mv-tl { position: relative; height: 84px; margin: 6px 6px 0; }
 #MkiMergeConfigPage .mv-tl__track { position: absolute; left: 0; right: 0; top: 44px; height: 4px; border-radius: 2px; background: var(--mk-surface-3); }
@@ -821,7 +831,7 @@
 </header>
 
 <div class="mk-bar">
-  <p class="mv-barinfo"><span class="material-icons mk-ic" aria-hidden="true">tune</span><span>3 settings · each change saves itself and counts from the next run</span></p>
+  <p class="mv-barinfo"><span class="material-icons mk-ic" aria-hidden="true">tune</span><span>Each change saves itself · merging options count from the next run, 4K access at once</span></p>
 </div>
 
 <div class="mk-main mv-grid">
@@ -884,13 +894,26 @@
         <label class="mv-modeopt"><input type="radio" name="mvPrimary" value="Highest" data-key="PrimaryResolution" data-label="Primary version">
           <span class="mv-modeopt__card"><span class="mv-modeopt__icon"><span class="material-icons mk-ic" aria-hidden="true">4k</span></span><span class="mv-modeopt__text"><b data-name="Highest resolution">Highest</b><small>The widest picture, usually 4K. The default.</small></span><span class="material-icons mk-ic mv-modeopt__check" aria-hidden="true">check_circle</span></span></label>
       </div>
-      <span class="mk-field__hint" id="mvPrimH">The chosen version plays first; the version picker on the movie page still offers every version.</span>
+      <span class="mk-field__hint" id="mvPrimH">The chosen version plays first; the version picker on the movie page still offers every version the user may play.</span>
     </div>
     <div class="mk-row">
       <div class="mk-row__text"><label class="mk-row__label" for="mvFixPrimaryOrder">Apply to existing merges</label><span class="mk-row__desc">Rebuilds earlier merges whose primary version does not match your choice above.</span></div>
       <div class="mk-row__control"><input type="checkbox" class="mk-switch" role="switch" id="mvFixPrimaryOrder" data-key="FixPrimaryOrder" data-label="Apply to existing merges"></div>
     </div>
     <p class="mk-note" id="mvFixNote"><span class="material-icons mk-ic" aria-hidden="true">info</span><span id="mvFixNoteT"></span></p>
+  </div>
+</section>
+
+<section class="mk-card mv-wide" id="mvAccess" aria-labelledby="mvAccessT" tabindex="-1">
+  <div class="mk-card__head">
+    <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">4k</span></span>
+    <div class="mk-card__titles"><h2 class="mk-card__title" id="mvAccessT">Who may play 4K</h2><p class="mk-card__desc">Everyone without a check mark gets the smaller version of a movie. New users start without 4K, administrators with it. A change counts at once, without a run.</p></div>
+  </div>
+  <div class="mk-card__body">
+    <div id="mvAccess4k" data-key="Access4k" data-type="json" data-label="4K access" hidden></div>
+    <div class="mv-users" id="mvUsers" role="group" aria-labelledby="mvAccessT"></div>
+    <p class="mk-msg" id="mvUsersMsg" role="status"></p>
+    <p class="mk-note"><span class="material-icons mk-ic" aria-hidden="true">info</span><span>A movie or episode that exists only in 4K stays in the library, but does not play for users without a check mark.</span></p>
   </div>
 </section>
 
@@ -1753,15 +1776,15 @@ if (!page || page.getAttribute('data-mki-bound')) return;
 page.setAttribute('data-mki-bound', '1');
 
 var TASK_KEY = 'MkiMergeVersionsMovies';
-var task = null, taskError = false, poll = null, visible = false;
+var users = null, task = null, taskError = false, poll = null, visible = false;
 
 var kit = MkiKit(page, {
     pluginId: 'b8e2f3a1-6c47-4d59-9f0e-7a1c2d3e4b5f',
     confirm: { DryRun: confirmMode, PrimaryResolution: confirmPrimary, FixPrimaryOrder: confirmFix },
-    show: function (k, v) { return k === 'DryRun' ? (v ? 'Dry run' : 'Live') : k === 'PrimaryResolution' ? primName(v) : null; },
-    onLoad: function () { render(); },
+    show: function (k, v) { return k === 'DryRun' ? (v ? 'Dry run' : 'Live') : k === 'PrimaryResolution' ? primName(v) : k === 'Access4k' && users ? users.filter(function (u) { return allowed(u, v); }).length + ' of ' + kit.plural(users.length, 'user') : null; },
+    onLoad: function () { render(); renderUsers(); },
     onSaved: function () { render(); },
-    onShow: function () { visible = true; loadTask(); }
+    onShow: function () { visible = true; loadTask(); loadUsers(); }
 });
 var $ = kit.$, el = kit.el, ic = kit.ic, fill = kit.fill;
 
@@ -1850,7 +1873,60 @@ function triggerText(t) {
     return { icon: 'event', title: t.Type.replace(/Trigger$/, ''), sub: '' };
 }
 
-/* ---------- task info: the only data this page reads besides its two settings ---------- */
+/* ---------- who may play 4K: only choices that differ from the default are saved ---------- */
+function norm(id) { return String(id || '').replace(/-/g, '').toLowerCase(); }
+function isAdmin(u) { return !!(u.Policy && u.Policy.IsAdministrator); }
+function allowed(u, list) {
+    var own = (list || []).filter(function (a) { return norm(a.UserId) === norm(u.Id); })[0];
+    return own ? own.Allowed === true : isAdmin(u);
+}
+function setAllowed(u, on) {
+    var holder = $('#mvAccess4k');
+    /* entries of deleted users go as well */
+    var list = (holder.mkValue || []).filter(function (a) { return norm(a.UserId) !== norm(u.Id) && users.some(function (x) { return norm(x.Id) === norm(a.UserId); }); });
+    if (on !== isAdmin(u)) list.push({ UserId: u.Id, Allowed: on });
+    holder.mkValue = list;
+    holder.dispatchEvent(new Event('change', { bubbles: true }));
+}
+function picture(u) {
+    var p = el('span', 'mv-user__pic', String(u.Name || '?').charAt(0).toUpperCase());
+    p.setAttribute('aria-hidden', 'true');
+    if (u.PrimaryImageTag) {
+        var img = el('img'); img.alt = '';
+        img.addEventListener('load', function () { fill(p, img); });
+        img.src = ApiClient.getUrl('UserImage', { userId: u.Id, tag: u.PrimaryImageTag });
+    }
+    return p;
+}
+function renderUsers() {
+    if (!users || !kit.loaded()) return;
+    var list = $('#mvAccess4k').mkValue;
+    fill($('#mvUsers'), users.map(function (u) {
+        var l = el('label', 'mv-modeopt mv-user'), box = el('input'), card = el('span', 'mv-modeopt__card'), text = el('span', 'mv-modeopt__text');
+        var sub = el('small'), check = ic('check_box', 'mv-modeopt__check');
+        function paint() {
+            fill(sub, (box.checked ? '4K allowed' : 'No 4K') + (isAdmin(u) ? ' \u00b7 administrator' : ''));
+            check.textContent = box.checked ? 'check_box' : 'check_box_outline_blank';
+        }
+        box.type = 'checkbox'; box.checked = allowed(u, list); paint();
+        box.addEventListener('change', function () { paint(); setAllowed(u, box.checked); });
+        text.appendChild(el('b', null, u.Name)); text.appendChild(sub);
+        card.appendChild(picture(u)); card.appendChild(text); card.appendChild(check);
+        l.appendChild(box); l.appendChild(card);
+        return l;
+    }));
+}
+function loadUsers() {
+    var msg = $('#mvUsersMsg');
+    return kit.api('GET', 'Users').then(function (list) {
+        users = list || []; fill(msg, ''); msg.className = 'mk-msg'; renderUsers();
+    }, function () {
+        msg.className = 'mk-msg mk-msg--bad'; fill(msg, [ic('error'), el('span', null, 'Could not load the users. Reload the page to try again.')]);
+    });
+}
+$('#mvAccess4k').addEventListener('mk-restored', renderUsers);
+
+/* ---------- task info: the only data this page reads besides its settings and the users ---------- */
 function loadTask() {
     return ApiClient.getScheduledTasks().then(function (tasks) {
         task = tasks.filter(function (t) { return t.Key === TASK_KEY; })[0] || null;

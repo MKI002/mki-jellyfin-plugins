@@ -1,8 +1,20 @@
-/* Example data for the MKI Merge Versions demo: the plugin's three settings and its scheduled task. */
+/* Example data for the MKI Merge Versions demo: the plugin's settings, a few users and its scheduled task. */
 (function () {
   'use strict';
   var ID = 'b8e2f3a1-6c47-4d59-9f0e-7a1c2d3e4b5f', HOUR = 36e5, RUN_MS = 7000;
-  MkiDemo.plugin(ID, { DryRun: false, FixPrimaryOrder: true, PrimaryResolution: 'Highest' });
+  MkiDemo.plugin(ID, { DryRun: false, FixPrimaryOrder: true, PrimaryResolution: 'Highest', Access4k: [{ UserId: 'demo-user-2', Allowed: true }] });
+
+  /* users with drawn pictures; one has none and shows an initial */
+  var PEOPLE = [['admin', '#00a4dc', '#aa5cc3'], ['Alex', '#ff8a5c', '#d6336c'], ['Kim', '#2fbf71', '#1971c2'], ['Living room TV', null, null], ['Sam', '#f2c14e', '#e8590c']];
+  MkiDemo.route('GET', /^Users$/, function () {
+    return PEOPLE.map(function (p, i) { return { Id: i ? 'demo-user-' + i : MkiDemo.adminId, Name: p[0], PrimaryImageTag: p[1] ? 'demo' : undefined, Policy: { IsAdministrator: i === 0 } }; });
+  });
+  var getUrl = ApiClient.getUrl;
+  ApiClient.getUrl = function (path, params) {
+    if (path !== 'UserImage') return getUrl(path, params);
+    var p = PEOPLE[params.userId === MkiDemo.adminId ? 0 : +params.userId.slice(10)];
+    return 'data:image/svg+xml,' + encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 84 84"><rect width="84" height="84" fill="' + p[1] + '"/><circle cx="42" cy="33" r="15" fill="#fff"/><path d="M12 84a30 30 0 0 1 60 0" fill="' + p[2] + '"/></svg>');
+  };
 
   var started = Date.now() - 22 * 60000;
   var task = {

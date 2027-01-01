@@ -1,11 +1,11 @@
 {
   "guid": "b8e2f3a1-6c47-4d59-9f0e-7a1c2d3e4b5f",
   "name": "MKI Merge Versions",
-  "overview": "Two resolutions, one entry. You choose which version leads.",
-  "description": "Merges movies that exist in several resolutions into a single library entry, matched by TMDb ID (IMDb as fallback), never by title. The highest resolution or the version closest to 1080p becomes the primary version, as you choose. Runs as a scheduled task and automatically once the library has been quiet for five minutes. Shows readable version names instead of raw file name tags. Includes a dry-run mode.",
+  "overview": "Two resolutions, one entry. You choose which version leads and who may play 4K.",
+  "description": "Merges movies that exist in several resolutions into a single library entry, matched by TMDb ID (IMDb as fallback), never by title. The highest resolution or the version closest to 1080p becomes the primary version, as you choose. Runs as a scheduled task and automatically once the library has been quiet for five minutes. Shows readable version names instead of raw file name tags. You choose who may play 4K; everyone else gets the smaller version. Includes a dry-run mode.",
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.5.1.0",
-  "changelog": "The version picker now says HDR instead of PQ. PQ is the technical name of the brightness curve in HDR video, so both mean the same. Your files are not renamed."
+  "version": "1.6.0.0",
+  "changelog": "New: choose who may play 4K. The settings page lists every user with their picture and a check mark. After this update only administrators may play 4K; give everyone else a check mark if they should keep it. Users without one get the smaller version, movies stay merged, and no second library is needed. A movie or episode that exists only in 4K does not play for them."
 }

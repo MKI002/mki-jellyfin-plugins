@@ -93,7 +93,7 @@ Because this page is open to anyone who knows the address, it sends pictures and
   </tr>
 </table>
 
-Movies are matched by their TMDb ID, with IMDb as a fallback, and never by title, so a remake does not get merged into the original. You choose which version plays first: the highest resolution or the one closest to 1080p. It runs on a schedule and five minutes after the library has gone quiet, and a dry run writes what it would do to the log without changing anything. TV series are never merged. The version picker shows readable names such as `1080p · DV HDR10 · AV1` instead of raw file name tags.
+Movies are matched by their TMDb ID, with IMDb as a fallback, and never by title, so a remake does not get merged into the original. You choose which version plays first: the highest resolution or the one closest to 1080p. It runs on a schedule and five minutes after the library has gone quiet, and a dry run writes what it would do to the log without changing anything. TV series are never merged. You also choose who may play 4K, with a check mark per user; everyone else gets the smaller version. The version picker shows readable names such as `1080p · DV HDR10 · AV1` instead of raw file name tags.
 
 ![How a merge works, with the options: live or dry run, and which version leads](docs/readme/mergeversions.png)
 

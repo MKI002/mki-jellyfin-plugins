@@ -17,8 +17,14 @@ public class ServiceRegistrator : IPluginServiceRegistrator
 
 		ServiceCollectionHostedServiceExtensions.AddHostedService<QuietWatcher>(serviceCollection);
 		serviceCollection.AddSingleton<VersionNameFilter>();
-		// An MVC filter, not request middleware: it runs after Jellyfin has authorized the request and only sees the
-		// answer Jellyfin is about to send.
-		serviceCollection.Configure<MvcOptions>(options => options.Filters.AddService<VersionNameFilter>());
+		serviceCollection.AddSingleton<Access4kFilter>();
+		// MVC filters, not request middleware: they run after Jellyfin has authorized the request. The 4K filter is the
+		// outermost one (lowest order): it sees a request before and an answer after every other filter, so names are
+		// tidied while all versions are still there.
+		serviceCollection.Configure<MvcOptions>(options =>
+		{
+			options.Filters.AddService<Access4kFilter>(int.MinValue);
+			options.Filters.AddService<VersionNameFilter>();
+		});
 	}
 }
