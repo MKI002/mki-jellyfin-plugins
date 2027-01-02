@@ -21,6 +21,8 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 		ServiceCollectionServiceExtensions.AddSingleton<MkiRepository>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, LegacyAuthHeader>(serviceCollection);
 		ServiceCollectionServiceExtensions.AddSingleton<IStartupFilter, SsoBridge>(serviceCollection);
+		ServiceCollectionServiceExtensions.AddSingleton<SeerrSessions>(serviceCollection);
+		ServiceCollectionHostedServiceExtensions.AddHostedService(serviceCollection, (System.IServiceProvider s) => ServiceProviderServiceExtensions.GetRequiredService<SeerrSessions>(s));
 		ServiceCollectionHostedServiceExtensions.AddHostedService<WebPatcher>(serviceCollection);
 		ServiceCollectionHostedServiceExtensions.AddHostedService<LibraryWatcher>(serviceCollection);
 	}

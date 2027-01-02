@@ -1,5 +1,5 @@
 {
-  "_comment": "Every endpoint anyone can call without signing in, every request middleware (IStartupFilter) and every MVC filter or convention that wraps Jellyfin's own API actions, and every place that adds one to MVC. build/checks.py fails when one is added or removed without updating this list. Add an entry only after the security review in RELEASING.md step 3. All entries below were reviewed in the October 2026 audit (PR #15).",
+  "_comment": "Every endpoint anyone can call without signing in, every request middleware (IStartupFilter) and every MVC filter or convention that wraps Jellyfin's own API actions, and every place that adds one to MVC. build/checks.py fails when one is added or removed without updating this list. Add an entry only after the security review in RELEASING.md step 3. The entries were reviewed in the October 2026 audit (PR #15), SsoEnd in January 2027 with Seerr Bridge 1.7.0.0.",
   "anonymousEndpoints": [
     "src/Jellyfin.Plugin.MediaHero/Api/MediaHeroController.cs::GetScript",
     "src/Jellyfin.Plugin.MediaHero/Api/MediaHeroController.cs::GetStyle",
@@ -13,7 +13,8 @@
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::GetStyle",
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::Repository",
     "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::RepositoryImage",
-    "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::RepositoryPackage"
+    "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::RepositoryPackage",
+    "src/Jellyfin.Plugin.SeerrBridge/Api/SeerrBridgeController.cs::SsoEnd"
   ],
   "requestMiddleware": [
     "src/Jellyfin.Plugin.SeerrBridge/Services/LegacyAuthHeader.cs::LegacyAuthHeader",

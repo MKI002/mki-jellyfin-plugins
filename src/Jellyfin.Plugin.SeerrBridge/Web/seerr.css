@@ -19,6 +19,17 @@
   display: block;
 }
 
+/* Covers the frame until Seerr is ready. */
+.sb-wait {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #111827;
+  color: #d1d5db;
+}
+
 /* While the embedded view is open, nothing should show through underneath
    and the page itself should not scroll along. */
 body.sb-active .mainAnimatedPages,
@@ -190,4 +201,57 @@ li[data-seerr-drawer] a:focus-visible {
 
 .sb-fallback a {
   color: #4aa8ff;
+}
+
+.sb-fallback > p {
+  max-width: 34em;
+  margin: 0;
+  line-height: 1.5;
+}
+
+.sb-fallback .sb-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: .8em 1.4em;
+  margin-top: .8em;
+}
+
+.sb-fallback .sb-button {
+  width: auto;
+  min-height: 2.75em;
+  padding: .5em 1.3em;
+  font-size: 1em;
+  background: #00739b;
+}
+
+.sb-fallback h2 {
+  margin: 0;
+  font-size: 1.3em;
+  font-weight: 600;
+}
+
+.sb-fallback a.sb-button {
+  display: inline-flex;
+  align-items: center;
+  box-sizing: border-box;
+  color: #fff;
+  text-decoration: none;
+}
+
+.sb-fallback .sb-second {
+  background: transparent;
+  border: 1px solid #6b7280;
+}
+
+.sb-wait:focus,
+.sb-fallback:focus {
+  outline: none;
+}
+
+.sb-fallback .sb-button:focus-visible,
+.sb-fallback a:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
 }

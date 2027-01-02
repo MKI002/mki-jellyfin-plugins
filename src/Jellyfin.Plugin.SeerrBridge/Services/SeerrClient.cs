@@ -6,6 +6,7 @@ using System.Net;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Jellyfin.Plugin.SeerrBridge.Configuration;
@@ -40,6 +41,9 @@ public class SeerrClient
 
 	// Jellyfin user id (32 hex digits) -> Seerr user id.
 	private readonly Dictionary<string, int> _accountMapping = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+
+	// Jellyfin users that two Seerr accounts claim. Guarded by _accountMapping.
+	private readonly HashSet<string> _ambiguous = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
 	private DateTime _mappingLoadedAt = DateTime.MinValue;
 
@@ -360,46 +364,257 @@ public class SeerrClient
 		}
 	}
 
-	public async Task<(bool Ok, string? Cookie, string Text)> SignInAsync(string user, string ticket, CancellationToken ct)
+	// Seerr session ids as they stand in its cookie: url-encoded, signed, base64-like.
+	private static readonly Regex SessionForm = new Regex("^[A-Za-z0-9%._~+/=-]{20,300}$", RegexOptions.Compiled);
+
+	private static readonly Regex CsrfForm = new Regex("^[A-Za-z0-9_-]{8,128}$", RegexOptions.Compiled);
+
+	private static readonly TimeSpan SignInTime = TimeSpan.FromSeconds(10L);
+
+	public static bool IsSession(string? value)
+	{
+		return value != null && SessionForm.IsMatch(value);
+	}
+
+	// Signs the one-time pass in to Seerr. Returns the value of the new session cookie.
+	public async Task<(string? Session, string Text)> SignInAsync(string user, string ticket)
 	{
 		if (!Configured)
 		{
-			return (Ok: false, Cookie: null, Text: "Seerr is not configured");
+			return (Session: null, Text: "Seerr is not configured");
 		}
 		try
 		{
-			HttpClient client = Client();
+			using CancellationTokenSource time = new CancellationTokenSource(SignInTime);
 			using HttpRequestMessage m = new HttpRequestMessage(HttpMethod.Post, BaseUrl() + "/api/v1/auth/jellyfin");
-			m.Content = new StringContent("{\"username\":" + JsonSerializer.Serialize(user) + ",\"password\":" + JsonSerializer.Serialize(ticket) + "}", Encoding.UTF8, "application/json");
-			using HttpResponseMessage response = await client.SendAsync(m, ct).ConfigureAwait(continueOnCapturedContext: false);
+			m.Content = new StringContent(JsonSerializer.Serialize(new { username = user, password = ticket }), Encoding.UTF8, "application/json");
+			await AddCsrfAsync(m, null, time.Token).ConfigureAwait(continueOnCapturedContext: false);
+			using HttpResponseMessage response = await Client().SendAsync(m, time.Token).ConfigureAwait(continueOnCapturedContext: false);
 			if (!response.IsSuccessStatusCode)
 			{
-				string text = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
-				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Sign-in to Seerr failed ({Code}): {Text}", new object[2]
-				{
-					(int)response.StatusCode,
-					text
-				});
-				return (Ok: false, Cookie: null, Text: "Seerr responded with " + (int)response.StatusCode);
+				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Sign-in to Seerr failed: Seerr responded with {Code}", new object[1] { (int)response.StatusCode });
+				return (Session: null, Text: "Seerr responded with " + (int)response.StatusCode);
 			}
-			if (!response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string> values))
-			{
-				return (Ok: false, Cookie: null, Text: "Seerr did not send a session cookie");
-			}
-			foreach (string item in values)
-			{
-				if (item.StartsWith("connect.sid=", StringComparison.OrdinalIgnoreCase))
-				{
-					return (Ok: true, Cookie: item, Text: "signed in");
-				}
-			}
-			return (Ok: false, Cookie: null, Text: "No session cookie in the response");
+			string session = CookieFrom(response, "connect.sid");
+			return IsSession(session) ? (Session: session, Text: "signed in") : (Session: null, Text: "Seerr did not send a session cookie");
 		}
 		catch (Exception ex)
 		{
-			LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Sign-in to Seerr failed", Array.Empty<object>());
-			return (Ok: false, Cookie: null, Text: "Seerr unreachable");
+			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Sign-in to Seerr failed: {Reason}", new object[1] { ex.Message });
+			return (Session: null, Text: "Seerr unreachable");
 		}
+	}
+
+	// Who a session belongs to, as Seerr itself sees it. Known is false when Seerr gave no usable answer, which says
+	// nothing about the session. A session that is over has Known true and no user.
+	public async Task<(bool Known, Guid User)> SessionUserAsync(string session)
+	{
+		try
+		{
+			using CancellationTokenSource time = new CancellationTokenSource(SignInTime);
+			using HttpRequestMessage m = new HttpRequestMessage(HttpMethod.Get, BaseUrl() + "/api/v1/auth/me");
+			m.Headers.TryAddWithoutValidation("Cookie", "connect.sid=" + session);
+			using HttpResponseMessage response = await Client().SendAsync(m, time.Token).ConfigureAwait(continueOnCapturedContext: false);
+			if (response.StatusCode == HttpStatusCode.Forbidden)
+			{
+				// Only Seerr's own answer counts. A proxy or firewall in between can refuse a call too, and that says
+				// nothing about the session.
+				using JsonDocument refused = JsonDocument.Parse(await response.Content.ReadAsStringAsync(time.Token).ConfigureAwait(continueOnCapturedContext: false));
+				return (Known: refused.RootElement.ValueKind == JsonValueKind.Object && Text(refused.RootElement, "error") == "You do not have permission to access this endpoint", User: Guid.Empty);
+			}
+			if (!response.IsSuccessStatusCode)
+			{
+				return (Known: false, User: Guid.Empty);
+			}
+			using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(time.Token).ConfigureAwait(continueOnCapturedContext: false));
+			return (Known: true, User: Guid.TryParse(Text(json.RootElement, "jellyfinUserId"), out Guid id) ? id : Guid.Empty);
+		}
+		catch (Exception)
+		{
+			return (Known: false, User: Guid.Empty);
+		}
+	}
+
+	// Ends a session in Seerr. True once Seerr confirmed it, null when Seerr could not be reached.
+	public async Task<bool?> SignOutAsync(string session)
+	{
+		try
+		{
+			using CancellationTokenSource time = new CancellationTokenSource(SignInTime);
+			using HttpRequestMessage m = new HttpRequestMessage(HttpMethod.Post, BaseUrl() + "/api/v1/auth/logout");
+			await AddCsrfAsync(m, session, time.Token).ConfigureAwait(continueOnCapturedContext: false);
+			using HttpResponseMessage response = await Client().SendAsync(m, time.Token).ConfigureAwait(continueOnCapturedContext: false);
+			return response.IsSuccessStatusCode;
+		}
+		catch (Exception)
+		{
+			return null;
+		}
+	}
+
+	// What a browser needs to sign out of Seerr. Known is false when Seerr did not answer. Secret and Token are only set
+	// when Seerr's CSRF protection is on.
+	public async Task<(bool Known, string? Secret, string? Token)> SignOutPassAsync()
+	{
+		try
+		{
+			using CancellationTokenSource time = new CancellationTokenSource(SignInTime);
+			(string? secret, string? token) = await CsrfAsync(time.Token).ConfigureAwait(continueOnCapturedContext: false);
+			return (Known: true, Secret: secret, Token: token);
+		}
+		catch (Exception)
+		{
+			return (Known: false, Secret: null, Token: null);
+		}
+	}
+
+	// With Seerr's CSRF protection on, every POST needs a token that Seerr hands out with any GET.
+	private static async Task<(string? Secret, string? Token)> CsrfAsync(CancellationToken ct)
+	{
+		using HttpRequestMessage m = new HttpRequestMessage(HttpMethod.Get, BaseUrl() + "/api/v1/status");
+		using HttpResponseMessage response = await Client().SendAsync(m, ct).ConfigureAwait(continueOnCapturedContext: false);
+		response.EnsureSuccessStatusCode();
+		string secret = CookieFrom(response, "_csrf");
+		string token = CookieFrom(response, "XSRF-TOKEN");
+		return CsrfForm.IsMatch(secret ?? string.Empty) && CsrfForm.IsMatch(token ?? string.Empty) ? (secret, token) : (null, null);
+	}
+
+	private static async Task AddCsrfAsync(HttpRequestMessage message, string? session, CancellationToken ct)
+	{
+		string cookies = session == null ? string.Empty : "connect.sid=" + session;
+		(string? secret, string? token) = await CsrfAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+		if (secret != null)
+		{
+			cookies = (cookies.Length > 0 ? cookies + "; " : string.Empty) + "_csrf=" + secret;
+			message.Headers.TryAddWithoutValidation("X-XSRF-TOKEN", token);
+		}
+		if (cookies.Length > 0)
+		{
+			message.Headers.TryAddWithoutValidation("Cookie", cookies);
+		}
+	}
+
+	private static string? CookieFrom(HttpResponseMessage response, string name)
+	{
+		if (response.Headers.TryGetValues("Set-Cookie", out IEnumerable<string> values))
+		{
+			foreach (string item in values)
+			{
+				if (item.StartsWith(name + "=", StringComparison.OrdinalIgnoreCase))
+				{
+					return item.Substring(name.Length + 1).Split(';')[0].Trim();
+				}
+			}
+		}
+		return null;
+	}
+
+	private static readonly SemaphoreSlim LinkGate = new SemaphoreSlim(1, 1);
+
+	// Makes sure the Jellyfin user has exactly one Seerr account before signing in. Left to the sign-in, Seerr would
+	// pick one of two by chance, and for somebody new it would store the one-time pass as a permanent Seerr password.
+	public async Task<(bool Ok, string Text)> EnsureAccountAsync(Guid jellyfinId)
+	{
+		if (!Configured)
+		{
+			return (Ok: false, Text: "Seerr is not configured");
+		}
+		try
+		{
+			using CancellationTokenSource time = new CancellationTokenSource(TimeSpan.FromSeconds(15L));
+			CancellationToken ct = time.Token;
+			if (await StillLinkedAsync(jellyfinId, ct).ConfigureAwait(continueOnCapturedContext: false))
+			{
+				return (Ok: true, Text: string.Empty);
+			}
+			await LinkGate.WaitAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+			try
+			{
+				DateTime before = _mappingLoadedAt;
+				await LoadMappingAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+				if (_mappingLoadedAt == before)
+				{
+					return (Ok: false, Text: "Seerr unreachable");
+				}
+				lock (_accountMapping)
+				{
+					if (_ambiguous.Contains(jellyfinId.ToString("N")))
+					{
+						return (Ok: false, Text: "Two Seerr accounts are linked to this Jellyfin user");
+					}
+					if (_accountMapping.ContainsKey(jellyfinId.ToString("N")))
+					{
+						return (Ok: true, Text: string.Empty);
+					}
+				}
+				// New to Seerr. Its own setting decides whether new people may come in by themselves.
+				using JsonDocument main = await GetJsonAsync("/api/v1/settings/main", ct).ConfigureAwait(continueOnCapturedContext: false);
+				if (main.RootElement.TryGetProperty("mediaServerLogin", out JsonElement login) && login.ValueKind == JsonValueKind.False)
+				{
+					return (Ok: false, Text: "Signing in with Jellyfin is turned off in Seerr");
+				}
+				if (!main.RootElement.TryGetProperty("newPlexLogin", out JsonElement allowed) || allowed.ValueKind != JsonValueKind.True)
+				{
+					return (Ok: false, Text: "No Seerr account, and Seerr does not accept new users by itself");
+				}
+				// A Seerr that is connected to another Jellyfin server would create an account for nobody.
+				using JsonDocument known = await GetJsonAsync("/api/v1/settings/jellyfin/users", ct).ConfigureAwait(continueOnCapturedContext: false);
+				bool found = false;
+				foreach (JsonElement e in known.RootElement.EnumerateArray())
+				{
+					found |= Guid.TryParse(Text(e, "id"), out Guid id) && id == jellyfinId;
+				}
+				if (!found)
+				{
+					return (Ok: false, Text: "Seerr does not know this Jellyfin user");
+				}
+				using HttpRequestMessage m = Request(HttpMethod.Post, "/api/v1/user/import-from-jellyfin");
+				m.Content = new StringContent(JsonSerializer.Serialize(new { jellyfinUserIds = new[] { jellyfinId.ToString("N") } }), Encoding.UTF8, "application/json");
+				await AddCsrfAsync(m, null, ct).ConfigureAwait(continueOnCapturedContext: false);
+				using HttpResponseMessage response = await Client().SendAsync(m, ct).ConfigureAwait(continueOnCapturedContext: false);
+				if (!response.IsSuccessStatusCode)
+				{
+					return (Ok: false, Text: "Seerr could not create the account");
+				}
+				await LoadMappingAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+				return (Ok: await StillLinkedAsync(jellyfinId, ct).ConfigureAwait(continueOnCapturedContext: false), Text: "Seerr could not create the account");
+			}
+			finally
+			{
+				LinkGate.Release();
+			}
+		}
+		catch (Exception ex)
+		{
+			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Could not look up the Seerr account: {Reason}", new object[1] { ex.Message });
+			return (Ok: false, Text: "Seerr unreachable");
+		}
+	}
+
+	// The list of accounts can be half an hour old, so the one account is looked at again.
+	private async Task<bool> StillLinkedAsync(Guid jellyfinId, CancellationToken ct)
+	{
+		int? account = await AccountAsync(jellyfinId, ct).ConfigureAwait(continueOnCapturedContext: false);
+		if (!account.HasValue)
+		{
+			return false;
+		}
+		using HttpRequestMessage m = Request(HttpMethod.Get, "/api/v1/user/" + account.Value.ToString(CultureInfo.InvariantCulture));
+		using HttpResponseMessage response = await Client().SendAsync(m, ct).ConfigureAwait(continueOnCapturedContext: false);
+		if (!response.IsSuccessStatusCode)
+		{
+			return false;
+		}
+		using JsonDocument json = JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(continueOnCapturedContext: false));
+		return Guid.TryParse(Text(json.RootElement, "jellyfinUserId"), out Guid id) && id == jellyfinId;
+	}
+
+	private async Task<JsonDocument> GetJsonAsync(string path, CancellationToken ct)
+	{
+		using HttpRequestMessage m = Request(HttpMethod.Get, path);
+		using HttpResponseMessage response = await Client().SendAsync(m, ct).ConfigureAwait(continueOnCapturedContext: false);
+		response.EnsureSuccessStatusCode();
+		return JsonDocument.Parse(await response.Content.ReadAsStringAsync(ct).ConfigureAwait(continueOnCapturedContext: false));
 	}
 
 	private async Task<int?> AccountAsync(Guid jellyfinId, CancellationToken ct)
@@ -478,6 +693,8 @@ public class SeerrClient
 			}
 			lock (_accountMapping)
 			{
+				_ambiguous.Clear();
+				_ambiguous.UnionWith(duplicate);
 				_accountMapping.Clear();
 				foreach (KeyValuePair<string, int> e in fresh)
 				{
