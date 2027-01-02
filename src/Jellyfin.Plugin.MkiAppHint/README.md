@@ -6,8 +6,8 @@ Many videos transcode only because someone watches in a browser: it cannot play 
 
 ## Features
 
-- **Only when the app would help.** When a browser transcodes, the plugin lets Jellyfin plan the same file, with the same audio and subtitle track, for the app on that device. The hint shows only if the picture would not be transcoded there.
-- **Asks the device.** Phones and tablets play what their chip can decode. On Android, and for AV1 on iPhones and iPads, the browser is asked whether the device has a hardware decoder for this very file. Without a clear yes there is no hint.
+- **Computers: only when the app would help.** When a browser transcodes, the plugin lets Jellyfin plan the same file, with the same audio and subtitle track, for the desktop app. The hint shows only if the picture would not be transcoded there.
+- **Phones and tablets: at every transcode.** A phone's browser plays far less than the app, the sound included. So the hint shows whenever the server converts something, unless a picked quality or the connection is the only reason.
 - **The right app for the device.** Windows, Mac and Linux get Jellyfin's desktop app, Android gets the Jellyfin app. iPhones and iPads get [Swiftfin](https://github.com/jellyfin/Swiftfin), because the app called Jellyfin Mobile plays with the same engine as Safari and would transcode just the same.
 - **One click instead of a file list.** On Windows and Mac, **Get the app** starts the download of the right installer, always the newest stable release. Where a Mac's browser does not say which chip it has, the card asks. Linux, Android, iPhones and iPads get their store page.
 - **Then it says what to do.** The next steps show large in the middle: open the file, enter this address (ready to copy), sign in as you do here. They stay until someone closes them, also after a trip to the app store or a reload.
@@ -22,11 +22,10 @@ Many videos transcode only because someone watches in a browser: it cannot play 
 |---|---|
 | Someone already uses an app | The card belongs to the browser version only. Apps built on the web client are recognised and left alone. |
 | TVs, sticks, consoles and Chromebooks | There is often no better app, and their browsers say nothing reliable about what an app could play. |
-| The app would transcode too | For example styled (ASS) subtitles on Android, which are burned in there as well. |
-| The device has no decoder for the file | An app cannot change that. |
-| A lower quality was picked, or a bitrate limit applies | That is about the connection, not about the player. |
-| Only the audio or the container is converted | It costs the server next to nothing, and the picture is the original. |
-| Live TV, or anything unclear | No hint is better than a wrong one. |
+| The app would transcode too (computers) | An app would change nothing. |
+| A lower quality was picked, or a bitrate limit applies (on phones: and nothing else) | That is about the connection, not about the player. |
+| Only the audio or the container is converted (computers) | It costs the server next to nothing, and the picture is the original. |
+| Live TV, or anything unclear (computers) | No hint is better than a wrong one. |
 
 ## Setup
 
@@ -42,7 +41,7 @@ The text can be replaced with your own, for example in your users' language. `{a
 - The web client script is written to Jellyfin's `index.html` only while the hint is on, and taken out again when it is off or the plugin is uninstalled.
 - It is part of the web client, so it reaches every browser that plays from this server, and a browser that was already open needs one reload. An iPhone's own full screen and picture-in-picture cover web pages; the card then waits until the video is back in the page.
 - Jellyfin's built-in messages are not used because they cannot hold a button: a toast is plain text for about three seconds, and the other kind is a dialog over the video.
-- The browser sends which kind of device it is and, if asked, whether it has a decoder for the file. Who is watching, and what, comes from the sign-in on the server. Nothing about them leaves your server. At most once a day the server asks GitHub for the newest desktop app, and links to GitHub, Flathub, Google Play and the App Store are only opened when someone presses the button.
+- The browser sends which kind of device it is. Who is watching, and what, comes from the sign-in on the server. Nothing about them leaves your server. At most once a day the server asks GitHub for the newest desktop app, and links to GitHub, Flathub, Google Play and the App Store are only opened when someone presses the button.
 - The desktop app is not signed by its makers. Windows and macOS may warn when it is opened; the steps say which button to press.
 - When and how often each person saw the hint is kept in the plugin's configuration folder, with **Once per video** also for which videos. The recent checks are kept in memory only.
 - What an app can play is judged from the apps' own published code and default settings. Someone who changed an app's player settings may see a different result.

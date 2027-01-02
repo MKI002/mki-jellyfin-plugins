@@ -63,8 +63,8 @@ public class AppHintController : ControllerBase
 		return File(stream, "application/javascript; charset=utf-8");
 	}
 
-	// Should the hint be shown for what the caller is watching now? Answers "wait" (ask again shortly), "ask" (the
-	// browser should say whether the device has a decoder, then ask again), "show", or "no".
+	// Should the hint be shown for what the caller is watching now? Answers "wait" (ask again shortly), "show",
+	// or "no".
 	[HttpPost("Check")]
 	[Authorize]
 	public ActionResult Check([FromBody] CheckRequest request)
@@ -92,13 +92,10 @@ public class AppHintController : ControllerBase
 		{
 			return new JsonResult(new { Answer = "no" });
 		}
-		var verdict = _judge.Decide(session, user, app, request.Decoder);
-		switch (verdict.Code)
+		var verdict = _judge.Decide(session, user, app);
+		if (verdict.Code == "wait")
 		{
-			case "wait":
-				return new JsonResult(new { Answer = "wait" });
-			case "ask":
-				return new JsonResult(new { Answer = "ask", verdict.Question });
+			return new JsonResult(new { Answer = "wait" });
 		}
 		Log(session, user, request.Platform!, verdict.Code);
 		return verdict.Code == "show"
@@ -203,8 +200,6 @@ public class CheckRequest
 {
 	// "windows", "mac", "linux", "android" or "ios".
 	public string? Platform { get; set; }
-
-	public Decoder? Decoder { get; set; }
 }
 
 public class SeenRequest

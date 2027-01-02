@@ -21,12 +21,20 @@
   {
     "guid": "07764254-c534-4789-8543-9fca8fc3cc37",
     "name": "MKI App Hint",
-    "overview": "Tells people watching in a browser when the Jellyfin app would play their video without transcoding, and only then.",
-    "description": "When a video is transcoded in the web client, a small card in the player says that the app would play it in original quality, with a button to the right app for the device. It only appears when that is true: the plugin lets Jellyfin plan the same file, with the same audio and subtitles, for the app, and on phones it asks whether the device has a decoder for it. It stays quiet on TVs and inside apps, for a lower quality or a bitrate limit, when only the audio or the container is converted, and whenever it is not sure. Each person sees it at most once a week (adjustable) and can turn it off for themselves. Off after installing; an administrator can try it alone first.",
+    "overview": "Tells people watching in a browser when the Jellyfin app would spare the server a transcode.",
+    "description": "When a video is transcoded in the web client, a small card in the player points to the app, with a button that gets the right one for the device and then shows the next steps. On computers it only appears when the app would play the original picture: the plugin lets Jellyfin plan the same file, with the same audio and subtitles, for the app. Phone and tablet browsers play far less than the app, so there every transcode counts, also of the sound alone. It stays quiet on TVs and inside apps, and when only a picked quality or the connection is the reason. How often each person sees it is up to you, and they can turn it off for themselves. Off after installing; an administrator can try it alone first.",
     "owner": "MKI",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiAppHint/logo.png",
     "versions": [
+      {
+        "version": "1.2.0.0",
+        "changelog": "On phones and tablets the hint now shows at every transcode, also when only the sound is converted: their browsers play far less than the app. It stays quiet there only if a picked quality or the connection is the only reason. Computers are judged as before.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.28.0/mkiapphint_1.2.0.0.zip",
+        "checksum": "45066eb2a863bcbd122063f128f32df7",
+        "timestamp": "2027-01-02T11:40:05Z"
+      },
       {
         "version": "1.1.0.0",
         "changelog": "Get the app now starts the right installer for Windows and Mac by itself, without a visit to GitHub. The next steps then show large in the middle, with the server address, and stay until closed, also after a trip to the app store. New choices for how often the hint shows: every time, once per video, or by days. Fixes the error message after Start over, which had worked.",

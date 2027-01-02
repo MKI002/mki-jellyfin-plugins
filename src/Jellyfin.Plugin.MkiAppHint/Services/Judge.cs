@@ -16,9 +16,12 @@ using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Jellyfin.Plugin.MkiAppHint.Services;
 
-// Decides whether the app would spare this playback its transcode. The question is not "why does the browser
-// transcode" but "what would happen in the app": Jellyfin's own StreamBuilder plans the same file, with the same
-// audio and subtitle track, for the app. Everything that is not clearly better there ends in silence.
+// Decides whether the app is worth a hint for this playback.
+// On a computer the question is not "why does the browser transcode" but "what would happen in the app": Jellyfin's own
+// StreamBuilder plans the same file, with the same audio and subtitle track, for the app. Everything that is not clearly
+// better there ends in silence.
+// A phone's browser plays far less than the app, sound included, so there every transcode counts, except one that is only
+// about the connection or a quality someone picked: the app would not change that.
 public class Judge
 {
 	// The name the web client gives itself. Apps built around it (desktop, Android, iOS, LG, Samsung) use their own.
@@ -49,6 +52,16 @@ public class Judge
 		_encoder = encoder;
 	}
 
+	// Phones and tablets.
+	public static Verdict OnPhone(TranscodingInfo? info, PlayMethod? method)
+	{
+		if (info == null)
+		{
+			return method is null or PlayMethod.Transcode ? Verdict.Wait : Verdict.Quiet("direct");
+		}
+		return info.TranscodeReasons != 0 && (info.TranscodeReasons & ~Bitrate) == 0 ? Verdict.Quiet("bitrate") : Verdict.Show;
+	}
+
 	// The parts that need no file: what Jellyfin reports about the running transcode. Null: look at the file.
 	public static Verdict? FromTranscode(TranscodingInfo? info, PlayMethod? method)
 	{
@@ -68,12 +81,16 @@ public class Judge
 		return info.TranscodeReasons == 0 || (info.TranscodeReasons & Unclear) != 0 ? Verdict.Quiet("unclear") : null;
 	}
 
-	public Verdict Decide(SessionInfo session, User user, App app, Decoder? decoder)
+	public Verdict Decide(SessionInfo session, User user, App app)
 	{
 		var playing = session.NowPlayingItem;
 		if (playing == null || playing.MediaType != MediaType.Video)
 		{
 			return Verdict.Wait;
+		}
+		if (app.Profile == null)
+		{
+			return OnPhone(session.TranscodingInfo, session.PlayState?.PlayMethod);
 		}
 		if (!string.IsNullOrEmpty(session.PlayState?.LiveStreamId) || playing.Type is BaseItemKind.LiveTvChannel or BaseItemKind.TvChannel)
 		{
@@ -90,19 +107,8 @@ public class Judge
 		{
 			return Verdict.Quiet("unclear");
 		}
-		if (!PlaysAsIs(Plan(app.Profile, source, session.PlayState?.AudioStreamIndex, session.PlayState?.SubtitleStreamIndex, user, playing.Id), video))
-		{
-			return Verdict.Quiet("app-too");
-		}
-		if (!app.ChecksDecoder(video.Codec.ToLowerInvariant()))
-		{
-			return Verdict.Show;
-		}
-		if (decoder == null)
-		{
-			return DecoderQuestion.For(video, source) is { } question ? Verdict.Ask(question) : Verdict.Quiet("device");
-		}
-		return decoder is { Supported: true, Efficient: true } ? Verdict.Show : Verdict.Quiet("device");
+		return PlaysAsIs(Plan(app.Profile, source, session.PlayState?.AudioStreamIndex, session.PlayState?.SubtitleStreamIndex, user, playing.Id), video)
+			? Verdict.Show : Verdict.Quiet("app-too");
 	}
 
 	private StreamInfo? Plan(DeviceProfile profile, MediaSourceInfo source, int? audio, int? subtitle, User user, Guid itemId)
@@ -144,47 +150,12 @@ public class Judge
 	}
 }
 
-// Code: why ("direct", "copied", "bitrate", "unclear", "live", "app-too", "device"), or "show", "ask", "wait".
-public sealed record Verdict(string Code, DecoderQuestion? Question = null)
+// Code: why ("direct", "copied", "bitrate", "unclear", "live", "app-too"), or "show", "wait".
+public sealed record Verdict(string Code)
 {
 	public static readonly Verdict Wait = new("wait");
 
 	public static readonly Verdict Show = new("show");
 
 	public static Verdict Quiet(string why) => new(why);
-
-	public static Verdict Ask(DecoderQuestion question) => new("ask", question);
-}
-
-// The browser's answer about this file (navigator.mediaCapabilities). Efficient: with a hardware decoder.
-public sealed class Decoder
-{
-	public bool Supported { get; set; }
-
-	public bool Efficient { get; set; }
-}
-
-// The video as navigator.mediaCapabilities.decodingInfo wants it described.
-public sealed record DecoderQuestion(string ContentType, int Width, int Height, long Bitrate, double Framerate)
-{
-	public static DecoderQuestion? For(MediaStream video, MediaSourceInfo source)
-	{
-		int width = video.Width ?? 0, height = video.Height ?? 0;
-		if (width <= 0 || height <= 0)
-		{
-			return null;
-		}
-		bool deep = (video.BitDepth ?? 8) > 8, large = width > 2048 || height > 1152;
-		string? codec = video.Codec?.ToLowerInvariant() switch
-		{
-			"h264" => (deep ? "avc1.6E00" : "avc1.6400") + (large ? "33" : "29"),
-			"hevc" => (deep ? "hvc1.2.4.L" : "hvc1.1.6.L") + (large ? "153" : "120") + ".B0",
-			"av1" => "av01.0." + (large ? "13M." : "09M.") + (deep ? "10" : "08"),
-			"vp9" => (deep ? "vp09.02." : "vp09.00.") + (large ? "51." : "41.") + (deep ? "10" : "08"),
-			_ => null
-		};
-		long bitrate = video.BitRate ?? source.Bitrate ?? 0;
-		double framerate = video.RealFrameRate ?? video.AverageFrameRate ?? 0;
-		return codec == null ? null : new DecoderQuestion("video/mp4; codecs=\"" + codec + "\"", width, height, bitrate > 0 ? bitrate : 8_000_000, framerate > 0 ? framerate : 24);
-	}
 }

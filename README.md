@@ -154,7 +154,7 @@ Administrators have 4K from the start, everyone else does not, including users y
   </tr>
 </table>
 
-Before it says anything, Jellyfin plans the same file for that app, and phones are asked whether they have a decoder for it. If the app would transcode too, if a lower quality was picked, or if someone is on a TV or already in an app, nothing shows. It is a small card in the corner of the player, as often as you choose, and "Don't show again" means it.
+On computers, Jellyfin first plans the same file for that app. Phone browsers play so little that every transcode counts there. If the app would transcode too, if a lower quality was picked, or if someone is on a TV or already in an app, nothing shows. It is a small card in the corner of the player, as often as you choose, and "Don't show again" means it.
 
 ![The hint's settings and a live preview of the card in the player](docs/readme/apphint.png)
 
