@@ -27,7 +27,7 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 
 	public override Guid Id => Guid.Parse("07764254-c534-4789-8543-9fca8fc3cc37");
 
-	public override string Description => "Tells people watching in a browser when the Jellyfin app would play their video without transcoding, and only then.";
+	public override string Description => "Tells people watching in a browser when the Jellyfin app would spare the server a transcode.";
 
 	public Plugin(IApplicationPaths applicationPaths, IXmlSerializer xmlSerializer, ILogger<Plugin> logger)
 		: base(applicationPaths, xmlSerializer)

@@ -1,7 +1,7 @@
 /* MKI App Hint: a small card in the web player that tells someone their video is being transcoded, but only when the
-   app for their device would play it as it is. The server decides (it knows the file and why it is transcoded); this
-   script says what kind of device it is, asks the browser about its decoder when the server wants to know, draws the
-   card, and after "Get the app" starts the right download and shows what to do next. Only loaded while an administrator has the hint turned on, and never runs inside an app. */
+   app for their device helps. The server decides (it knows the file and why it is transcoded); this script says what
+   kind of device it is, draws the card, and after "Get the app" starts the right download and shows what to do next.
+   Only loaded while an administrator has the hint turned on, and never runs inside an app. */
 (function () {
     'use strict';
     if (window.MkiAppHint) {
@@ -10,6 +10,7 @@
 
     var T = {
         appCan: 'Your browser can\u2019t play this in original quality. The {app} app can.',
+        appPlaysMore: 'Your browser can\u2019t play this video as it is. The {app} app plays much more.',
         get: 'Get the app',
         never: 'Don\u2019t show again',
         close: 'Close',
@@ -117,7 +118,7 @@
         var c = frame('mkiah', T.get), row = node('div', 'mkiah__row'), pic = picture(o.mobile), acts = node('div', 'mkiah__acts');
         c.setAttribute('role', 'region');
         pic.setAttribute('aria-hidden', 'true');
-        var text = node('p', 'mkiah__text', (o.message || T.appCan).split('{app}').join(o.appName));
+        var text = node('p', 'mkiah__text', (o.message || (o.mobile ? T.appPlaysMore : T.appCan)).split('{app}').join(o.appName));
         text.setAttribute('role', 'status');
         row.appendChild(pic); row.appendChild(text); row.appendChild(closer(o.onClose));
         acts.appendChild(button('mkiah__get', T.get, function () { o.onGet(); }));
@@ -215,15 +216,6 @@
         return data.getHighEntropyValues(['architecture']).then(function (v) { return v.architecture === 'arm' ? 'arm' : v.architecture === 'x86' ? 'intel' : byGraphics(); }, byGraphics);
     }
 
-    /* The server asks this only where the app depends on the device's own decoder. No answer counts as no. */
-    function askDecoder(q) {
-        var no = { Supported: false, Efficient: false };
-        if (!navigator.mediaCapabilities || !navigator.mediaCapabilities.decodingInfo) return Promise.resolve(no);
-        return navigator.mediaCapabilities.decodingInfo({
-            type: 'file', video: { contentType: q.ContentType, width: q.Width, height: q.Height, bitrate: q.Bitrate, framerate: q.Framerate }
-        }).then(function (r) { return { Supported: !!r.supported, Efficient: !!r.powerEfficient }; }, function () { return no; });
-    }
-
     /* loaded by the settings page, only for its preview */
     if (!document.currentScript || !document.currentScript.hasAttribute('data-mki-app-hint-injected')) return;
     /* inside an app the web client runs with a NativeShell */
@@ -246,13 +238,12 @@
         return v && v.currentSrc && !v.ended && /^#\/video/.test(location.hash) ? v : null;
     }
 
-    function ask(decoder) {
+    function ask() {
         var mine = run;
         mine.busy = true;
-        post('Check', { Platform: device, Decoder: decoder || null }, true).then(function (r) {
+        post('Check', { Platform: device }, true).then(function (r) {
             mine.busy = false;
             if (mine !== run || !r) return;
-            if (r.Answer === 'ask' && !decoder) return askDecoder(r.Question).then(function (d) { if (mine === run) ask(d); });
             if (r.Answer !== 'wait') mine.done = true;
             if (r.Answer === 'show') show(r);
         }).then(null, function () { mine.busy = false; /* asked again at the next step */ });

@@ -723,7 +723,7 @@
       <p class="mk-kicker">MKI · Jellyfin plugin</p>
       <h1 class="mk-title" id="ahTitle">App <b>Hint</b></h1>
       <span class="mk-rule"></span>
-      <p class="mk-lede">Tells people watching in a browser when the app would play their video without transcoding. Only when that is true for their device and this very file; otherwise it says nothing.</p>
+      <p class="mk-lede">Tells people watching in a browser when your server converts their video and the app for their device would help. Otherwise it says nothing.</p>
     </div>
   </div>
 
@@ -821,20 +821,19 @@
 <section class="mk-card ah-wide" aria-labelledby="ahWhenT">
   <div class="mk-card__head">
     <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">rule</span></span>
-    <div class="mk-card__titles"><h2 class="mk-card__title" id="ahWhenT">When it shows, and when it stays quiet</h2><p class="mk-card__desc">Jellyfin itself plans the same file, with the same audio and subtitles, for the app. The hint shows only if the picture would not be transcoded there.</p></div>
+    <div class="mk-card__titles"><h2 class="mk-card__title" id="ahWhenT">When it shows, and when it stays quiet</h2><p class="mk-card__desc">On computers Jellyfin itself plans the same file, with the same audio and subtitles, for the app. Phone browsers play so little that every transcode counts there.</p></div>
   </div>
   <div class="mk-card__body mk-grid2">
     <ul class="ah-when" aria-label="When it shows">
-      <li><span class="material-icons mk-ic is-yes" aria-hidden="true">check_circle</span><span><b>The browser is the problem.</b> It cannot play the codec, HDR or the subtitles, and the app on that device can.</span></li>
-      <li><span class="material-icons mk-ic is-yes" aria-hidden="true">check_circle</span><span><b>The phone can really do it.</b> On Android, and for AV1 on iPhones and iPads, the browser is asked whether the device has a decoder for this file.</span></li>
+      <li><span class="material-icons mk-ic is-yes" aria-hidden="true">check_circle</span><span><b>On computers:</b> the browser cannot play the codec, HDR or the subtitles, and the app can.</span></li>
+      <li><span class="material-icons mk-ic is-yes" aria-hidden="true">check_circle</span><span><b>On phones and tablets:</b> anything is converted, the picture or only the sound.</span></li>
       <li><span class="material-icons mk-ic is-yes" aria-hidden="true">check_circle</span><span><b>The right app.</b> Jellyfin for Windows, Mac, Linux and Android. On iPhone and iPad it is Swiftfin: the app called Jellyfin Mobile plays like Safari and would transcode just the same.</span></li>
     </ul>
     <ul class="ah-when" aria-label="When it stays quiet">
       <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>Someone is already in an app,</b> or watches on a TV, a stick or a console.</span></li>
-      <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>The app would transcode too,</b> or the device has no decoder for the file.</span></li>
+      <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>On computers, if the app would transcode too,</b> or if only the sound or the container is converted.</span></li>
       <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>It is about bandwidth:</b> a lower quality was picked, or a bitrate limit applies.</span></li>
-      <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>The picture is not transcoded:</b> only the audio or the container is converted.</span></li>
-      <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>Live TV, and anything unclear.</b></span></li>
+      <li><span class="material-icons mk-ic is-no" aria-hidden="true">do_not_disturb_on</span><span><b>On computers, live TV</b> and anything unclear.</span></li>
     </ul>
   </div>
 </section>
@@ -1701,7 +1700,6 @@ var RESULTS = {
     copied: ['plain', 'done', 'Picture not transcoded'],
     bitrate: ['plain', 'speed', 'Quality or bitrate limit'],
     'app-too': ['plain', 'sync_problem', 'App would transcode too'],
-    device: ['plain', 'memory', 'No decoder on device'],
     live: ['plain', 'live_tv', 'Live TV'],
     unclear: ['plain', 'help', 'Unclear, stayed quiet']
 };
