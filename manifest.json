@@ -326,6 +326,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.SeerrBridge/logo.png",
     "versions": [
       {
+        "version": "1.6.2.0",
+        "changelog": "The Requests button is back in the side menu on phones and small windows, including the Jellyfin app for Android. Jellyfin 12 has a new side menu there, and the button only went into the old one. It sits below the libraries and opens Seerr inside Jellyfin. On phones, Jellyfin's header no longer covers the top of Seerr.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.26.0/seerrbridge_1.6.2.0.zip",
+        "checksum": "a7dfe853137640b85c5916d01a977419",
+        "timestamp": "2027-01-02T11:20:05Z"
+      },
+      {
         "version": "1.6.1.0",
         "changelog": "When the automatic sign-in to Seerr fails, for example at the user's session limit, it no longer counts as a wrong password in Jellyfin. Until now a few of those could lock the account. The automatic sign-in now also works when Jellyfin runs under a base URL. Requests turn to available sooner: when Jellyfin adds a movie or an episode, the plugin starts Seerr's Recently Added scan right away instead of waiting for the next scheduled one (can be turned off on the Connection tab). Search results show \"Importing …\" after a download has finished and until the title is in the library, and their status now updates while the search page is open.",
         "targetAbi": "12.0.0.0",
