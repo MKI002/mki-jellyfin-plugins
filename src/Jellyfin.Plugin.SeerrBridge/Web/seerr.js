@@ -19,10 +19,9 @@
   var observer = null;
   var searchTimer = null;
   var shownTerm = '';
-  var ssoTried = false;
 
   /* UI strings. English only, regardless of the client's language. */
-  var TEXT = { title: "Requests", suggestions: "Available via Seerr", requests: "Request", running: "requesting …", done: "Requested", available: "in your library", requested: "already requested", processing: "being fetched", importing: "Importing …", partial: "partially available", error: "Did not work", open: "Open in Seerr", frameEmpty: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:" };
+  var TEXT = { title: "Requests", suggestions: "Available via Seerr", requests: "Request", running: "requesting …", done: "Requested", available: "in your library", requested: "already requested", processing: "being fetched", importing: "Importing …", partial: "partially available", error: "Did not work", open: "Open in Seerr", frameEmpty: "Seerr cannot be shown here. Usually the address is wrong – an http address will not load inside an https page. Currently set:", opening: "Opening Seerr …", retry: "Try again", switchHead: "Somebody else may still be signed in to Seerr", switchFailed: "Open Seerr and check the account. If it is not yours, sign out there. Then come back.", openPlain: "Open Seerr", goOn: "I have checked, continue", otherUser: "Somebody else has opened Seerr in this browser. Opening it with your account signs them out there.", openAsMe: "Open with my account", signedOut: "Your Jellyfin sign-in has ended. Sign in again to open Seerr." };
 
   function t(key) {
     return TEXT[key] || key;
@@ -243,86 +242,409 @@
     return z;
   }
 
+  /* ---- Who is signed in to Seerr ----
+
+     Three rules:
+     1. Seerr is only loaded once it is certain that nobody else's sign-in is
+        left in this browser. That is checked every time Requests opens, not
+        once per page load: in Jellyfin one person can sign out and another
+        one in without the page ever reloading.
+     2. If single sign-on does not work for whatever reason, Seerr shows its
+        own sign-in form. Nobody is locked out.
+     3. The sign-in cookie lives for three minutes and is renewed only while
+        Seerr is on screen. */
+
+  var OWNER = 'seerrbridge.owner';   // the Jellyfin user Seerr was last opened for in this browser
+  var UNSURE = 'seerrbridge.unsure'; // set when only the person could say that nobody else is signed in to Seerr
+  var TAB = 'seerrbridge.tab.';      // one entry per tab that shows Seerr
+  var tabId = TAB + Math.random().toString(36).slice(2);
+  var view = null;                   // the open view
+  var signedOutInSeerr = null;       // user who signed out inside Seerr: not signed in again behind their back
+  var ending = Promise.resolve();    // a sign-out still on its way
+  var lastUser = null;
+
+  function me() {
+    try {
+      return (signedIn() && window.ApiClient.getCurrentUserId && window.ApiClient.getCurrentUserId()) || null;
+    } catch (e) { return null; }
+  }
+
+  function remember(key, value) {
+    try {
+      if (value === null) { localStorage.removeItem(key); } else { localStorage.setItem(key, value); }
+    } catch (e) { /* storage is off: then every opening is treated as a change of user */ }
+  }
+
+  function recall(key) {
+    try { return localStorage.getItem(key); } catch (e) { return null; }
+  }
+
+  /* Is Seerr on screen in another tab of this browser? */
+  function openElsewhere() {
+    var found = false;
+    try {
+      for (var i = localStorage.length - 1; i >= 0; i--) {
+        var k = localStorage.key(i);
+        if (!k || k.indexOf(TAB) !== 0 || k === tabId) { continue; }
+        if (Date.now() - Number(localStorage.getItem(k)) < 150000) { found = true; } else { localStorage.removeItem(k); }
+      }
+    } catch (e) { /* none known */ }
+    return found;
+  }
+
+  /* A call that is given up after a while. Given up for good: a late answer
+     must not bring a cookie along. */
+  function call(url, options, ms) {
+    var stop = typeof AbortController === 'function' ? new AbortController() : null;
+    if (stop) { options.signal = stop.signal; }
+    return new Promise(function (resolve, reject) {
+      var timer = setTimeout(function () { if (stop) { stop.abort(); } reject(new Error('timeout')); }, ms);
+      fetch(url, options).then(function (r) {
+        return options.mode === 'no-cors' || r.status === 204 || !r.ok ? { status: r.status, ok: r.ok } : r.json().then(function (d) { return { status: r.status, ok: true, data: d || {} }; });
+      }).then(function (v) { clearTimeout(timer); resolve(v); }, function (e) { clearTimeout(timer); reject(e); });
+    });
+  }
+
+  function bridge(path, ms, last) {
+    var headers = headerLines();
+    headers['X-Seerr-Bridge'] = '1';
+    return call(baseUrl() + '/SeerrBridge/' + path, { method: 'POST', headers: headers, credentials: 'same-origin', cache: 'no-store', keepalive: !!last }, ms);
+  }
+
+  /* The cookie only works when this page comes from the Jellyfin server itself,
+     which is the case unless the web client is hosted somewhere else. */
+  function sameServer() {
+    try { return new URL(baseUrl() || location.href, location.href).origin === location.origin; } catch (e) { return false; }
+  }
+
+  /* Ends this user's single sign-on session in this browser. */
+  function endSession(user, last) {
+    if (!sameServer() || !user) { return; }
+    // If it does not get through, the cookie runs out by itself and the server
+    // ends the session.
+    var done = bridge('sso/end?user=' + encodeURIComponent(user), 8000, last).catch(function () { });
+    ending = Promise.all([ending, done]);
+  }
+
+  /* Ends a session somebody opened by hand on Seerr's own sign-in form. The
+     token is for Seerr's CSRF protection, if that is on. */
+  function signOutOfSeerr(token) {
+    var body = new URLSearchParams();
+    if (token) { body.set('_csrf', token); }
+    return call(cfg.url + '/api/v1/auth/logout', { method: 'POST', mode: 'no-cors', credentials: 'include', cache: 'no-store', body: body }, 8000);
+  }
+
+  /* After a change of user: leaves nobody signed in to Seerr. Resolves to
+     false when that is not certain. */
+  function cleanUp() {
+    var ready = sameServer() ? bridge('sso/prepare', 20000).catch(function () { return {}; }) : Promise.resolve({});
+    return ready.then(function (r) {
+      if (r.status === 401) { return 'signedOut'; }
+      var d = r.data || {};
+      return signOutOfSeerr(d.token).then(function () { return !!d.clean; }, function () { return false; });
+    });
+  }
+
+  function confirmCookie(again) {
+    return bridge('sso/check', 15000).then(function (c) {
+      var state = c.data && c.data.state;
+      if (c.status === 401) { return { message: 'signedOut' }; }
+      if (state === 'other') { return { message: 'otherUser' }; }
+      // The cookie went missing in between, for example because an earlier
+      // sign-out only came through now. It has just been set again. Missing
+      // twice means the browser does not take it.
+      if (state === 'restored' && again) { return confirmCookie(false); }
+      return { load: true, sso: state !== 'restored' && state !== 'none' && state !== 'ended' };
+    }, function () {
+      // No answer: keep watching, the next check tells.
+      return { load: true, sso: true };
+    });
+  }
+
+  /* Decides whether Seerr may be loaded: resolves to { load: true, sso: … } or
+     { message: … }. "confirmed" means the person has checked for themselves
+     that nobody else is signed in to Seerr. */
+  function prepare(user, confirmed) {
+    var changed = recall(OWNER) !== user;
+    // Without single sign-on whoever is signed in to Seerr by hand would show.
+    function plain(away) {
+      return recall(UNSURE) && !confirmed ? { message: 'switchFailed' } : { load: true, away: away };
+    }
+    return ending.then(function () {
+      return changed ? cleanUp() : true;
+    }).then(function (clean) {
+      if (clean === 'signedOut') { return { message: 'signedOut' }; }
+      if (!clean && !confirmed) { return { message: 'switchFailed' }; }
+      if (me() !== user) { return {}; }
+      remember(OWNER, user);
+      if (changed) { remember(UNSURE, clean ? null : '1'); }
+      if (!cfg.sso || !sameServer() || (!changed && signedOutInSeerr === user)) { return { load: true }; }
+      return bridge('sso', 60000).then(function (r) {
+        if (r.status === 401) { return { message: 'signedOut' }; }
+        if (!r.data || !r.data.ok) { return plain(!r.data || r.data.away); }
+        // Ask once more before anything is shown: has the browser taken the
+        // cookie, and is it still this user's?
+        return confirmCookie(true);
+      }, function () { return plain(true); });
+    });
+  }
+
   function showView() {
     var target = targetFromHash();
-    var existing = document.getElementById('seerrView');
-    if (existing) {
-      existing.style.top = headerHeight() + 'px';
+    var user = me();
+    if (view && view.user !== user) { hideView(); }
+    if (!user) { return; }
+    if (view) {
+      view.box.style.top = headerHeight() + 'px';
       // When jumping from one result to the next the frame stays and only
       // gets a new address - faster than rebuilding it, and it keeps the
       // sign-in.
-      var f = existing.querySelector('iframe');
-      if (f && f.getAttribute('data-target') !== target) {
-        f.setAttribute('data-target', target);
-        f.src = cfg.url + target;
+      if (view.target !== target) {
+        view.target = target;
+        if (view.frame) { view.frame.src = cfg.url + target; }
       }
       return;
     }
 
-    var wrapper = document.createElement('div');
-    wrapper.id = 'seerrView';
-    wrapper.className = 'sb-view';
-    wrapper.style.top = headerHeight() + 'px';
+    var box = document.createElement('div');
+    box.id = 'seerrView';
+    box.className = 'sb-view';
+    box.style.top = headerHeight() + 'px';
+    document.body.appendChild(box);
+    document.body.classList.add('sb-active');
+    view = { user: user, target: target, box: box, frame: null, timer: null, sso: false, turn: 0, reopened: 0, tries: 0 };
+    openFrame(view);
+  }
 
+  /* "auto" is an opening nobody asked for, after something was away. */
+  function openFrame(v, confirmed, auto) {
+    var turn = ++v.turn;
+    var focused = v.box.contains(document.activeElement);
+    v.box.textContent = '';
+    v.frame = null;
+    stopWatching(v);
+    var wait = document.createElement('div');
+    wait.className = 'sb-wait';
+    wait.setAttribute('role', 'status');
+    wait.textContent = t('opening');
+    wait.tabIndex = -1;
+    v.box.appendChild(wait);
+    // Somebody using the keyboard pressed a button that is gone now.
+    if (focused) { wait.focus(); }
+
+    prepare(v.user, confirmed).then(function (d) {
+      if (view === v && v.turn !== turn) { return; }
+      if (view !== v || me() !== v.user) {
+        // Left again while the sign-in was under way.
+        if (d.sso && !view && !openElsewhere()) { endSession(v.user); }
+        return;
+      }
+      if (auto && d.load && !d.sso && (d.away || v.tries < 5)) {
+        // Jellyfin or Seerr is not fully back yet. Say so after a while, and
+        // keep trying.
+        v.tries++;
+        if (v.tries > 5) { showMessage(v, 'frameEmpty'); turn = v.turn; }
+        setTimeout(function () { if (view === v && v.turn === turn) { openFrame(v, false, true); } }, v.tries > 5 ? 15000 : 4000);
+        return;
+      }
+      v.tries = 0;
+      if (d.load) { loadFrame(v, wait, d.sso); } else { showMessage(v, d.message); }
+    });
+  }
+
+  function loadFrame(v, wait, sso) {
     var frame = document.createElement('iframe');
     frame.className = 'sb-frame';
     frame.setAttribute('title', 'Seerr');
-    // allow-same-origin is needed so Seerr keeps its session; without it
-    // the frame would be signed out on every visit.
     frame.setAttribute('allow', 'fullscreen');
-    frame.setAttribute('data-target', target);
+    v.frame = frame;
+    v.sso = sso;
 
     // If the frame stays empty, the cause is almost always the address: the
     // browser silently blocks an http page inside an https page, and a
     // LAN-only address is not reachable from outside. An empty blue box tells
     // nobody that - this hint does.
-    var loaded = false;
-    frame.addEventListener('load', function () { loaded = true; });
+    var loads = 0;
+    v.reloads = 0;
+    v.lost = false;
+    v.reopen = false;
+    v.good = false;
+    frame.addEventListener('load', function () {
+      loads++;
+      // Seerr may settle on its start page in a second step. The cover hides that.
+      if (v.hint && v.hint.parentNode) { v.hint.parentNode.removeChild(v.hint); }
+      if (loads === 1) {
+        setTimeout(function () {
+          if (!wait.parentNode) { return; }
+          if (document.activeElement === wait) { frame.focus(); }
+          wait.parentNode.removeChild(wait);
+        }, sso ? 700 : 0);
+      }
+      // Signing out in Seerr loads its sign-in page. Its cookie has to go
+      // right away, or it would get in the way of the next sign-in there.
+      if (loads > 1) { v.reloads++; }
+      check(v);
+    });
     setTimeout(function () {
-      if (loaded || !wrapper.parentNode) { return; }
-      var hint = document.createElement('div');
-      hint.className = 'sb-fallback';
-      hint.innerHTML = '<p></p><p class="sb-address"></p><p></p>';
-      hint.querySelector('p').textContent = t('frameEmpty');
-      hint.querySelector('.sb-address').textContent = cfg.url;
+      // Seerr may just be slow: the frame stays and replaces the hint if it arrives.
+      if (!loads && view === v && v.frame === frame) { v.hint = message(v, 'frameEmpty'); v.box.appendChild(v.hint); }
+    }, 8000);
+
+    v.box.insertBefore(frame, wait);
+    frame.src = cfg.url + v.target;
+    remember(tabId, String(Date.now()));
+    if (sso) { v.timer = setTimeout(function () { check(v); }, 4000); }
+  }
+
+  /* A message in place of Seerr. */
+  function showMessage(v, key) {
+    v.turn++;
+    var focused = v.box.contains(document.activeElement);
+    stopWatching(v);
+    remember(tabId, null);
+    v.frame = null;
+    v.box.textContent = '';
+    var hint = message(v, key);
+    v.box.appendChild(hint);
+    if (focused) { hint.focus(); }
+  }
+
+  /* Says what is wrong, always with a way to go on. */
+  function message(v, key) {
+    var hint = document.createElement('div');
+    hint.className = 'sb-fallback';
+    hint.setAttribute('role', 'alert');
+    hint.tabIndex = -1;
+    if (key === 'switchFailed') {
+      var head = document.createElement('h2');
+      head.textContent = t('switchHead');
+      hint.appendChild(head);
+    }
+    var text = document.createElement('p');
+    text.textContent = t(key);
+    hint.appendChild(text);
+    if (key === 'frameEmpty') {
+      var address = document.createElement('p');
+      address.className = 'sb-address';
+      address.textContent = cfg.url;
+      hint.appendChild(address);
+    }
+    var actions = document.createElement('p');
+    actions.className = 'sb-actions';
+    // Checking comes first, so it is the button that stands out.
+    if (key === 'switchFailed') {
+      var first = document.createElement('a');
+      first.href = cfg.url;
+      first.target = '_blank';
+      first.rel = 'noopener';
+      first.className = 'sb-button';
+      first.textContent = t('openPlain');
+      actions.appendChild(first);
+    }
+    if (key !== 'signedOut') {
+      var again = document.createElement('button');
+      again.type = 'button';
+      again.className = key === 'switchFailed' ? 'sb-button sb-second' : 'sb-button';
+      again.textContent = t(key === 'otherUser' ? 'openAsMe' : key === 'switchFailed' ? 'goOn' : 'retry');
+      again.addEventListener('click', function () { if (view === v) { openFrame(v, key === 'switchFailed'); } });
+      actions.appendChild(again);
+    }
+    if (key === 'frameEmpty') {
       var link = document.createElement('a');
       link.href = cfg.url;
       link.target = '_blank';
       link.rel = 'noopener';
       link.textContent = t('open');
-      hint.lastElementChild.appendChild(link);
-      wrapper.appendChild(hint);
-    }, 6000);
-
-    wrapper.appendChild(frame);
-
-    document.body.appendChild(wrapper);
-    document.body.classList.add('sb-active');
-
-    /* Pass on the sign-in first, then load.
-
-       The order matters: if the frame loads first, the login form flashes up
-       and a reload would be needed afterwards. The call costs a moment once
-       per page load; after that the session lasts 30 days. If it fails, the
-       frame loads anyway - just with the usual login form. */
-    ssoThen(function () { frame.src = cfg.url + target; });
+      actions.appendChild(link);
+    }
+    hint.appendChild(actions);
+    return hint;
   }
 
-  function ssoThen(next) {
-    if (!cfg || !cfg.sso || ssoTried) { next(); return; }
-    ssoTried = true;
-    // If the server hangs, do not wait forever - better show the login form
-    // than an empty box.
-    var time = setTimeout(next, 4000);
-    apiFetch('/SeerrBridge/sso', { method: 'POST' })
-      .then(function () { clearTimeout(time); next(); })
-      .catch(function () { clearTimeout(time); next(); });
+  function stopWatching(v) {
+    if (v.timer) { clearTimeout(v.timer); v.timer = null; }
+    v.sso = false;
+  }
+
+  /* While Seerr is on screen: renew the cookie, and notice when somebody
+     signed out in Seerr or in another tab. */
+  function check(v) {
+    if (view !== v || !v.sso) { return; }
+    if (v.checking) { v.again = true; return; }
+    v.checking = true;
+    if (v.timer) { clearTimeout(v.timer); }
+    bridge('sso/check', 15000).then(function (r) {
+      return r.status === 401 ? { state: 'refused' } : (r.data && r.data.state) ? r.data : { state: 'unreachable' };
+    }, function () { return { state: 'unreachable' }; }).then(function (d) {
+      v.checking = false;
+      if (view !== v || !v.sso) { return; }
+      var again = v.again;
+      v.again = false;
+      if (d.state === 'refused') { showMessage(v, 'signedOut'); return; }
+      if (d.state === 'other') { showMessage(v, 'otherUser'); return; }
+      if (d.state === 'ended') {
+        signedOutInSeerr = v.user;
+        stopWatching(v);
+        // Without single sign-on, a session nobody could rule out would show.
+        if (recall(UNSURE)) { remember(OWNER, null); showMessage(v, 'switchFailed'); }
+        return;
+      }
+      if (d.state === 'unreachable') {
+        v.lost = true;
+        v.timer = setTimeout(function () { check(v); }, 5000);
+        return;
+      }
+      // Jellyfin restarted, the computer slept, or Seerr was away. If Seerr's
+      // page noticed, it has gone to its sign-in or an error page, which shows
+      // as another load: open it once more. If not, leave it alone, somebody
+      // may be filling in a form. Never more than twice a minute.
+      if (d.state === 'none' || (v.lost && !v.good) || (v.reloads && (v.lost || d.state === 'restored'))) { v.reopen = true; }
+      v.good = true;
+      v.lost = d.state === 'restored';
+      v.reloads = 0;
+      if (v.reopen) {
+        var pause = v.reopened + 30000 - Date.now();
+        if (pause > 0) {
+          v.timer = setTimeout(function () { check(v); }, pause);
+          return;
+        }
+        v.reopened = Date.now();
+        openFrame(v, false, true);
+        return;
+      }
+      remember(tabId, String(Date.now()));
+      v.timer = setTimeout(function () { check(v); }, again ? 1000 : 30000);
+    });
   }
 
   function hideView() {
-    var h = document.getElementById('seerrView');
-    if (h && h.parentNode) { h.parentNode.removeChild(h); }
+    var v = view;
+    view = null;
     document.body.classList.remove('sb-active');
+    if (!v) { return; }
+    var sso = v.sso || !v.frame;
+    stopWatching(v);
+    remember(tabId, null);
+    if (v.box.parentNode) { v.box.parentNode.removeChild(v.box); }
+    if (sso && cfg.sso && !openElsewhere()) { endSession(v.user); }
+  }
+
+  /* Signing out of Jellyfin signs out of Seerr too, whether or not it is on
+     screen right now, and in every tab. */
+  function watchUser() {
+    var user = me();
+    if (lastUser && user !== lastUser) {
+      signedOutInSeerr = null;
+      if (view) { hideView(); }
+      if (cfg.sso) { endSession(lastUser); }
+    }
+    // Somebody else is signed in to Jellyfin now, whether or not they open
+    // Requests: from here on nobody knows who uses Seerr in this browser.
+    if (user && user !== lastUser) {
+      var owner = recall(OWNER);
+      if (owner && owner !== user) { remember(OWNER, null); }
+    }
+    lastUser = user;
   }
 
   function checkRoute() {
@@ -560,6 +882,7 @@
   /* ---------------------------------------------------------------- Startup */
 
   function refresh() {
+    watchUser();
     setHeaderButton();
     setMenuEntry();
     checkRoute();
@@ -596,6 +919,24 @@
         window.addEventListener('resize', function () {
           var h = document.getElementById('seerrView');
           if (h) { h.style.top = headerHeight() + 'px'; }
+        });
+
+        // A tab in the background is slowed down by the browser, and a phone
+        // stops it altogether. Catch up as soon as it is back.
+        ['visibilitychange', 'pageshow', 'online', 'focus'].forEach(function (name) {
+          (name === 'visibilitychange' ? document : window).addEventListener(name, function () {
+            if (!document.hidden && view) { check(view); }
+          });
+        });
+        // Closing the page ends the sign-in, unless another tab shows Seerr.
+        window.addEventListener('pagehide', function () {
+          remember(tabId, null);
+          if (view && view.sso && !openElsewhere()) { endSession(view.user, true); }
+        });
+        // Another tab opened Seerr for somebody else: what is on screen here
+        // would turn into theirs.
+        window.addEventListener('storage', function (e) {
+          if (e.key === OWNER && view && e.newValue && e.newValue !== view.user) { showMessage(view, 'otherUser'); }
         });
 
         // React rebuilds the header on every page change and throws out

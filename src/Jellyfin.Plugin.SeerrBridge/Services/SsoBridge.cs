@@ -8,13 +8,13 @@ using System.Text.Json;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Jellyfin.Data;
+using Jellyfin.Database.Implementations.Entities;
+using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Extensions.Json;
 using Jellyfin.Plugin.SeerrBridge.Configuration;
 using MediaBrowser.Common.Plugins;
-using MediaBrowser.Controller.Authentication;
-using MediaBrowser.Controller.Net;
-using MediaBrowser.Controller.QuickConnect;
-using MediaBrowser.Model.QuickConnect;
+using MediaBrowser.Controller.Library;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
@@ -117,7 +117,7 @@ public class SsoBridge : IStartupFilter
 
 	private async Task<bool> TryHandleAsync(HttpContext context)
 	{
-		if ((((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration()).EnableSso)
+		// Also while single sign-on is off: a pass still on its way then must not reach Jellyfin as a wrong password.
 		{
 			if (HttpMethods.IsPost(context.Request.Method) && SignInPath.IsMatch(context.Request.Path.Value ?? string.Empty))
 			{
@@ -196,15 +196,7 @@ public class SsoBridge : IStartupFilter
 			}
 			else
 			{
-				try
-				{
-					text = await ViaQuickConnectAsync(ticket, context).ConfigureAwait(continueOnCapturedContext: false);
-				}
-				catch (Exception ex)
-				{
-					// For example the user is at their session limit.
-					LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Could not pass on the sign-in for {User} to Seerr: {Reason}", new object[2] { ticket.User, ex.Message });
-				}
+				text = Identity(ticket);
 			}
 			if (text == null)
 			{
@@ -214,51 +206,32 @@ public class SsoBridge : IStartupFilter
 			}
 			context.Response.StatusCode = 200;
 			context.Response.ContentType = "application/json; charset=utf-8";
+			context.Response.Headers.CacheControl = "no-store";
 			await HttpResponseWritingExtensions.WriteAsync(context.Response, text, default(CancellationToken)).ConfigureAwait(continueOnCapturedContext: false);
-			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Passed sign-in for {User} to Seerr via one-time pass", new object[1] { ticket.User });
 		}
-		catch (Exception ex2)
+		catch (Exception ex)
 		{
-			LoggerExtensions.LogError((ILogger)(object)_logger, ex2, "Answering Seerr's sign-in failed", Array.Empty<object>());
+			LoggerExtensions.LogError((ILogger)(object)_logger, ex, "Answering Seerr's sign-in failed", Array.Empty<object>());
+			if (!context.Response.HasStarted)
+			{
+				context.Response.StatusCode = StatusCodes.Status401Unauthorized;
+			}
 		}
 	}
 
-	private async Task<string?> ViaQuickConnectAsync(Ticket ticket, HttpContext context)
+	// Tells Seerr who the pass belongs to, and nothing more. Seerr only reads the user from a sign-in answer once it is
+	// set up, so it gets no Jellyfin access token: a pass that leaks can never be turned into access to Jellyfin.
+	private string? Identity(Ticket ticket)
 	{
-		IQuickConnect qc = ServiceProviderServiceExtensions.GetService<IQuickConnect>(_services);
-		if (qc == null)
-		{
-			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Quick Connect not available", Array.Empty<object>());
-			return null;
-		}
-		if (!qc.IsEnabled)
-		{
-			LoggerExtensions.LogWarning((ILogger)(object)_logger, "Quick Connect is disabled on the server - without it the sign-in cannot be passed on", Array.Empty<object>());
-			return null;
-		}
-		AuthorizationInfo val = new AuthorizationInfo
-		{
-			Client = "Seerr",
-			Version = "1.0",
-			Device = "Seerr Bridge",
-			DeviceId = "seerrbridge-" + ticket.UserId.ToString("N")
-		};
-		QuickConnectResult start = qc.TryConnect(val);
-		if (start == null || string.IsNullOrEmpty(start.Code) || string.IsNullOrEmpty(start.Secret))
-		{
-			return null;
-		}
-		if (!(await qc.AuthorizeRequest(ticket.UserId, start.Code).ConfigureAwait(continueOnCapturedContext: false)))
-		{
-			return null;
-		}
-		AuthenticationResult authorizedRequest = qc.GetAuthorizedRequest(start.Secret);
-		if (authorizedRequest == null)
+		IUserManager users = ServiceProviderServiceExtensions.GetRequiredService<IUserManager>(_services);
+		User user = users.GetUserById(ticket.UserId);
+		PluginConfiguration c = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
+		if (!c.Enabled || !c.EnableSso || user == null || user.HasPermission(PermissionKind.IsDisabled))
 		{
 			return null;
 		}
 		// Jellyfin's own API options, so ids go out without dashes like a real sign-in. Seerr matches users by that string,
 		// and the default serializer's dashed ids made it create a second account for every SSO user.
-		return JsonSerializer.Serialize<AuthenticationResult>(authorizedRequest, JsonDefaults.Options);
+		return JsonSerializer.Serialize(new { User = users.GetUserDto(user), AccessToken = "none" }, JsonDefaults.Options);
 	}
 }

@@ -1074,11 +1074,12 @@
         <span class="mk-flow__edge"></span>
         <div class="mk-flow__node"><span class="mk-flow__kicker">2 · One-time pass</span><span class="mk-flow__title">Valid 1 minute, once</span><span class="mk-flow__sub">Bound to that account</span></div>
         <span class="mk-flow__edge"></span>
-        <div class="mk-flow__node"><span class="mk-flow__kicker">3 · Quick Connect</span><span class="mk-flow__title">Seerr asks Jellyfin</span><span class="mk-flow__sub">Jellyfin's own sign-in check</span></div>
+        <div class="mk-flow__node"><span class="mk-flow__kicker">3 · Check</span><span class="mk-flow__title">Seerr asks Jellyfin</span><span class="mk-flow__sub">Jellyfin confirms who it is</span></div>
         <span class="mk-flow__edge"></span>
         <div class="mk-flow__node mk-flow__node--accent" id="sbrSsoEnd"><span class="mk-flow__kicker">4 · Seerr</span><span class="mk-flow__title" id="sbrSsoEndT">Signed in as the same user</span><span class="mk-flow__sub" id="sbrSsoCookie">…</span></div>
       </div>
-      <p class="mk-note mk-note--ok"><span class="material-icons mk-ic" aria-hidden="true">shield</span><span><b>No password is bypassed.</b> Users can only sign in as themselves, and only from the Jellyfin web client. Plain IP addresses fall back to the normal Seerr sign-in.</span></p>
+      <p class="mk-note" id="sbrSsoShare"></p>
+      <p class="mk-note mk-note--ok"><span class="material-icons mk-ic" aria-hidden="true">shield</span><span><b>Tied to the Jellyfin sign-in.</b> Signing out of Jellyfin, changing the password or disabling the account ends it in Seerr too. If single sign-on does not work, people sign in to Seerr by hand.</span></p>
 
       <details class="mk-more sbr-more" id="sbrCookieMore">
         <summary><span class="material-icons mk-ic" aria-hidden="true">expand_more</span><span>Session cookie domain (advanced)</span></summary>
@@ -1984,7 +1985,7 @@ function configured(c) { return !!serverBase(c) && String((c && c.ApiKey) || '')
 function clampLimit(n) { n = parseInt(n, 10); return isNaN(n) ? 8 : Math.max(1, Math.min(40, n)); }
 /* IPAddress.TryParse, as CookieDomain uses it on both host names: dotted numbers and IPv6. */
 function isIpHost(h) { h = String(h || ''); return /^\d+(\.\d+){0,3}$/.test(h) || h.indexOf(':') >= 0 || /^\[.*\]$/.test(h); }
-/* SeerrBridgeController.CookieDomainFor: a CookieDomain that is set wins (trimmed). Otherwise the labels that the
+/* SeerrCookie.DomainFor: a CookieDomain that is set wins (trimmed). Otherwise the labels that the
    Jellyfin host (as this browser asked for it) and the host of the browser address share from the right,
    if there are at least two, and never for an IP address. No domain means single sign-on answers
    "Jellyfin and Seerr do not share a common domain". */
@@ -2000,9 +2001,8 @@ function cookieDomainFor(jfHost, c) {
     for (var i = 1; i <= Math.min(a.length, b.length) && a[a.length - i].toLowerCase() === b[b.length - i].toLowerCase(); i++) out.unshift(a[a.length - i]);
     return out.length < 2 ? { dom: null, why: 'none', host: h2 } : { dom: '.' + out.join('.'), host: h2 };
 }
-/* Validation for CookieDomain. SeerrBridgeController.Sso writes CookieDomain.Trim() unchecked into the
-   "Domain=" part of the Set-Cookie header, so the server takes any text. The page allows only what a browser
-   accepts there: a host name with at least two labels, with or without a leading dot. Never a scheme, port,
+/* Validation for CookieDomain, the same rule as SeerrCookie.DomainFor: with anything else, or a domain that does
+   not cover both addresses, single sign-on stays out and Seerr shows its normal sign-in. Allowed is a host name with at least two labels, with or without a leading dot. Never a scheme, port,
    path, space or ";" (which would break the header). */
 function cookieDomainRule(v) {
     if (!v) return null;
@@ -2069,7 +2069,7 @@ function cookieProblem(c) {
 var PLUGIN_ID = 'b7d41e02-9c58-4f6a-8d13-5a2c7e9f4610';
 var conn = { state: 'idle' };          /* last connection test: idle | busy | done | error | refused */
 var testSeq = 0, visible = false;
-var facts = { qc: null, legacy: null }; /* QuickConnect/Enabled and the server's EnableLegacyAuthorization (null: unknown) */
+var facts = { legacy: null }; /* the server's EnableLegacyAuthorization (null: unknown) */
 var STATUS = { new: 'Not requested yet', available: 'In your library', partial: 'Partly in your library', 'processing': 'Being fetched', importing: 'Being imported', requested: 'Already requested' };
 
 var kit = MkiKit(page, {
@@ -2188,7 +2188,6 @@ $('#sbrTestBtn').addEventListener('click', function () { test('on request', this
 
 /* ---------- server facts for the sign-in tab (read-only, loaded on every visit) ---------- */
 function loadFacts() {
-    kit.api('GET', 'QuickConnect/Enabled').then(function (v) { facts.qc = v === true || v === 'true'; renderSignin(); renderDeck(); }, function () { facts.qc = null; renderSignin(); renderDeck(); });
     kit.api('GET', 'System/Configuration').then(function (c) { facts.legacy = !!(c && c.EnableLegacyAuthorization); renderSignin(); }, function () { facts.legacy = null; renderSignin(); });
 }
 
@@ -2357,9 +2356,6 @@ function ssoState() {
     var c = cfg(), here = location.hostname, cd = cookieDomainFor(here, c), list = [], on = c.EnableSso === true;
     list.push(on ? ['ok', 'Single sign-on is on'] : ['idle', 'Single sign-on is off', 'Users sign in to Seerr with its own form.']);
     if (!c.Enabled) list.push(['bad', 'The integration is off', 'Single sign-on is part of it. Turn on Integration at the top of the page.']);
-    if (facts.qc === true) list.push(['ok', 'Quick Connect is enabled on this server']);
-    else if (facts.qc === false) list.push(['bad', 'Quick Connect is off', 'The sign-on is completed through Quick Connect. Turn it on in Dashboard › General.']);
-    else list.push(['warn', 'Could not check Quick Connect', 'It must be enabled in Dashboard › General.']);
     var cp = cookieProblem(c);
     if (cd.own) list.push(cp ? ['bad', 'Cookie domain set by you: ' + cd.dom, cp.text] : ['ok', 'Cookie domain set by you: ' + cd.dom]);
     else if (cd.dom) list.push(['ok', 'Shared domain: ' + cd.dom, here + ' and ' + cd.host + ' both end with it.']);
@@ -2386,6 +2382,10 @@ function renderSignin() {
     fill($('#sbrSsoCookie'), s.dom ? 'Session cookie for ' + s.dom : 'No cookie domain for ' + s.here);
     fill($('#sbrSsoEndT'), s.dom ? 'Signed in as the same user' : 'Normal Seerr sign-in instead');
     $('#sbrSsoEnd').className = 'mk-flow__node ' + (s.dom ? 'mk-flow__node--accent' : 'is-bad');
+    /* every site under the shared domain receives the cookie while it lives */
+    var share = $('#sbrSsoShare');
+    share.hidden = !s.dom;
+    fill(share, s.dom ? [ic('info'), fill(el('span'), [el('b', null, 'Only run sites you trust under ' + s.dom.replace(/^\./, '') + '.'), ' While someone has Seerr open, and for up to three minutes after, other sites there that they visit receive their Seerr sign-in too and could act as them in Seerr.'])] : '');
     /* cookie field: what "empty" would give, and whether a value of your own covers both addresses */
     var cdf = $('#sbrCookieDomain'), auto = cookieDomainFor(s.here, { PublicUrl: c.PublicUrl });
     cdf.placeholder = auto.dom ? auto.dom + ' (worked out from both addresses)' : 'No shared domain to work out';

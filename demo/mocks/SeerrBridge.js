@@ -49,6 +49,5 @@
       })
     };
   });
-  MkiDemo.route('GET', /^QuickConnect\/Enabled$/, function () { return true; });
   MkiDemo.route('GET', /^System\/Configuration$/, function () { return { EnableLegacyAuthorization: false, ServerName: 'Demo' }; });
 })();

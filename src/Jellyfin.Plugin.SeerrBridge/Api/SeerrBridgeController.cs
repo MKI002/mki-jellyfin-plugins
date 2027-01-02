@@ -31,6 +31,8 @@ public class SeerrBridgeController : ControllerBase
 {
 	private readonly SeerrClient _seerr;
 
+	private readonly SeerrSessions _sessions;
+
 	private readonly IUserManager _userManager;
 
 	private readonly ILogger<SeerrBridgeController> _logger;
@@ -42,16 +44,15 @@ public class SeerrBridgeController : ControllerBase
 	// TMDB poster paths look like "/abc123.jpg"; anything else is not put into a page.
 	private static readonly Regex PosterPath = new Regex("^/[A-Za-z0-9._-]{1,200}$", RegexOptions.Compiled);
 
-	// Per user: the last single sign-on, and the requests of the last hour.
-	private static readonly ConcurrentDictionary<Guid, DateTime> LastSignIn = new ConcurrentDictionary<Guid, DateTime>();
-
+	// Per user: the requests of the last hour.
 	private static readonly ConcurrentDictionary<Guid, Queue<DateTime>> RecentRequests = new ConcurrentDictionary<Guid, Queue<DateTime>>();
 
 	private const int RequestsPerHour = 30;
 
-	public SeerrBridgeController(SeerrClient seerr, IUserManager userManager, ILogger<SeerrBridgeController> logger, MkiRepository repo, INetworkManager network)
+	public SeerrBridgeController(SeerrClient seerr, SeerrSessions sessions, IUserManager userManager, ILogger<SeerrBridgeController> logger, MkiRepository repo, INetworkManager network)
 	{
 		_seerr = seerr;
+		_sessions = sessions;
 		_userManager = userManager;
 		_logger = logger;
 		_repo = repo;
@@ -174,142 +175,147 @@ public class SeerrBridgeController : ControllerBase
 		}
 	}
 
-	// POST, and only with the token in a header: a link or a form on another site must not be able to sign this
-	// browser in to Seerr with somebody else's account.
-	[HttpPost("sso")]
+	// Called when somebody else used Seerr in this browser before, or nobody knows: ends what single sign-on had opened
+	// and tells the page how to end a sign-in made by hand on Seerr's own form.
+	[HttpPost("sso/prepare")]
 	[Authorize]
-	public async Task<ActionResult> Sso(CancellationToken ct)
+	public async Task<ActionResult> SsoPrepare()
 	{
-		PluginConfiguration pluginConfiguration = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-		((ControllerBase)this).Response.Headers.CacheControl = ("no-store");
-		HttpRequest request = ((ControllerBase)this).Request;
-		if (request.Query.ContainsKey("ApiKey") || request.Query.ContainsKey("api_key")
-			|| string.Equals(request.Headers["Sec-Fetch-Site"].ToString(), "cross-site", StringComparison.OrdinalIgnoreCase))
+		PluginConfiguration c = Settings();
+		if (!FromJellyfinPage())
 		{
 			return (ActionResult)(object)((ControllerBase)this).StatusCode(403);
 		}
-		if (!pluginConfiguration.Enabled || !pluginConfiguration.EnableSso)
+		HttpContext context = ((ControllerBase)this).HttpContext;
+		IReadOnlyCollection<string> cookies = SeerrCookie.Read(context.Request);
+		SeerrCookie.Clear(context, c);
+		await _sessions.EndAsync(cookies, null, wait: true).ConfigureAwait(continueOnCapturedContext: false);
+		if (!SeerrCookie.SameHost(context.Request, c))
 		{
-			return (ActionResult)new JsonResult((object)new
-			{
-				ok = false,
-				text = "disabled"
-			});
+			await _sessions.EndUnknownAsync(cookies).ConfigureAwait(continueOnCapturedContext: false);
 		}
-		string text = Username();
-		Guid guid = UserId();
-		if (string.IsNullOrEmpty(text) || guid == Guid.Empty)
-		{
-			return (ActionResult)new JsonResult((object)new
-			{
-				ok = false,
-				text = "no signed-in account"
-			});
-		}
-		// Each sign-on issues a new Jellyfin token for Seerr, so one every few seconds per user is plenty.
-		DateTime now = DateTime.UtcNow;
-		if (LastSignIn.TryGetValue(guid, out DateTime last) && now - last < TimeSpan.FromSeconds(10))
-		{
-			return (ActionResult)new JsonResult((object)new
-			{
-				ok = false,
-				text = "too soon"
-			});
-		}
-		LastSignIn[guid] = now;
-		string domain = CookieDomainFor(pluginConfiguration);
-		if (string.IsNullOrEmpty(domain))
-		{
-			return (ActionResult)new JsonResult((object)new
-			{
-				ok = false,
-				text = "Jellyfin and Seerr do not share a common domain"
-			});
-		}
-		string ticket = SsoBridge.Issue(guid, text);
-		var (flag, text2, text3) = await _seerr.SignInAsync(text, ticket, ct).ConfigureAwait(continueOnCapturedContext: false);
-		if (!flag || text2 == null)
-		{
-			return (ActionResult)new JsonResult((object)new
-			{
-				ok = false,
-				text = text3
-			});
-		}
-		// Rebuilt from Seerr's cookie, keeping only its value, lifetime and path. It is always HttpOnly, Secure whenever
-		// both Seerr and this Jellyfin page use https (a browser drops a Secure cookie sent to an http page), and
-		// SameSite=Lax unless Seerr asked for something stricter.
-		string[] array = text2.Split(';');
-		List<string> list = new List<string> { array[0].Trim() };
-		string sameSite = "Lax";
-		for (int i = 1; i < array.Length; i++)
-		{
-			string text4 = array[i].Trim();
-			string name = text4.Split('=')[0].Trim();
-			if (name.Equals("Expires", StringComparison.OrdinalIgnoreCase) || name.Equals("Max-Age", StringComparison.OrdinalIgnoreCase) || name.Equals("Path", StringComparison.OrdinalIgnoreCase))
-			{
-				list.Add(text4);
-			}
-			else if (name.Equals("SameSite", StringComparison.OrdinalIgnoreCase) && text4.EndsWith("Strict", StringComparison.OrdinalIgnoreCase))
-			{
-				sameSite = "Strict";
-			}
-		}
-		list.Add("Domain=" + domain);
-		list.Add("HttpOnly");
-		list.Add("SameSite=" + sameSite);
-		if (SeerrClient.WebAddress(pluginConfiguration.PublicUrl).StartsWith("https://", StringComparison.OrdinalIgnoreCase) && PageIsSecure())
-		{
-			list.Add("Secure");
-		}
-		HeaderDictionaryExtensions.Append(((ControllerBase)this).Response.Headers, "Set-Cookie", (string.Join("; ", list)));
-		return (ActionResult)new JsonResult((object)new
-		{
-			ok = true,
-			text = "signed in",
-			domain = domain
-		});
+		(bool known, string secret, string token) = await _seerr.SignOutPassAsync().ConfigureAwait(continueOnCapturedContext: false);
+		// clean: the page's call to sign out of Seerr will be accepted.
+		bool clean = known && (secret == null || SeerrCookie.SetSignOutPass(context, c, secret));
+		return (ActionResult)new JsonResult((object)new { clean, token = clean ? token : null });
 	}
 
-	private string? CookieDomainFor(PluginConfiguration c)
+	// Signs the browser in to Seerr as the Jellyfin user. Whatever the outcome, the answer leaves the browser without
+	// anybody else's single sign-on cookie: it is replaced, or removed.
+	[HttpPost("sso")]
+	[Authorize]
+	public async Task<ActionResult> Sso()
 	{
-		//IL_001f: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0024: Unknown result type (might be due to invalid IL or missing references)
-		if (!string.IsNullOrWhiteSpace(c.CookieDomain))
+		PluginConfiguration c = Settings();
+		if (!FromJellyfinPage())
 		{
-			return c.CookieDomain.Trim();
+			return (ActionResult)(object)((ControllerBase)this).StatusCode(403);
 		}
-		HostString host = ((ControllerBase)this).Request.Host;
-		string host2 = host.Host;
-		string host3;
-		try
+		string text = "disabled";
+		if (c.Enabled && c.EnableSso)
 		{
-			host3 = new Uri(SeerrClient.WebAddress(c.PublicUrl)).Host;
+			string name = Username();
+			string token = Token();
+			string domain = SeerrCookie.DomainFor(((ControllerBase)this).Request, c);
+			if (string.IsNullOrEmpty(name) || string.IsNullOrEmpty(token))
+			{
+				text = "no signed-in account";
+			}
+			else if (domain == null)
+			{
+				text = "Jellyfin and Seerr do not share a common domain";
+			}
+			else
+			{
+				string session;
+				(session, text) = await _sessions.OpenAsync(UserId(), name, token).ConfigureAwait(continueOnCapturedContext: false);
+				if (session != null)
+				{
+					SeerrCookie.Set(((ControllerBase)this).HttpContext, c, domain, session);
+					return (ActionResult)new JsonResult((object)new { ok = true, text });
+				}
+			}
 		}
-		catch (UriFormatException)
+		SeerrCookie.Clear(((ControllerBase)this).HttpContext, c);
+		// away: worth trying again in a moment.
+		return (ActionResult)new JsonResult((object)new { ok = false, text, away = text == "Seerr unreachable" || text == "Seerr is too slow" });
+	}
+
+	// Asked every half minute while Seerr is on screen: renews the cookie, or says why not.
+	[HttpPost("sso/check")]
+	[Authorize]
+	public async Task<ActionResult> SsoCheck()
+	{
+		PluginConfiguration c = Settings();
+		if (!FromJellyfinPage())
 		{
-			return null;
+			return (ActionResult)(object)((ControllerBase)this).StatusCode(403);
 		}
-		if (string.IsNullOrEmpty(host2) || string.IsNullOrEmpty(host3))
+		string token = Token();
+		string domain = SeerrCookie.DomainFor(((ControllerBase)this).Request, c);
+		IReadOnlyCollection<string> cookies = SeerrCookie.Read(((ControllerBase)this).Request);
+		SeerrSessions.State state = SeerrSessions.State.None;
+		string session = null;
+		if (c.Enabled && c.EnableSso && domain != null && !string.IsNullOrEmpty(token))
 		{
-			return null;
+			(state, session) = await _sessions.CheckAsync(UserId(), token, cookies).ConfigureAwait(continueOnCapturedContext: false);
 		}
-		if (IPAddress.TryParse(host2, out IPAddress address) || IPAddress.TryParse(host3, out address))
+		if (state == SeerrSessions.State.Unreachable)
 		{
-			return null;
+			SeerrCookie.Set(((ControllerBase)this).HttpContext, c, domain, session);
+			return (ActionResult)new JsonResult((object)new { state = "unreachable" });
 		}
-		string[] array = host2.Split('.');
-		string[] array2 = host3.Split('.');
-		List<string> list = new List<string>();
-		for (int i = 1; i <= Math.Min(array.Length, array2.Length) && string.Equals(array[^i], array2[^i], StringComparison.OrdinalIgnoreCase); i++)
+		if (state == SeerrSessions.State.Ok)
 		{
-			list.Insert(0, array[^i]);
+			SeerrCookie.Set(((ControllerBase)this).HttpContext, c, domain, session);
+			// The browser had lost the cookie, for example while the computer was asleep.
+			return (ActionResult)new JsonResult((object)new { state = cookies.Contains(session) ? "ok" : "restored" });
 		}
-		if (list.Count < 2)
+		if (state != SeerrSessions.State.Other)
 		{
-			return null;
+			SeerrCookie.Clear(((ControllerBase)this).HttpContext, c);
 		}
-		return "." + string.Join('.', list);
+		return (ActionResult)new JsonResult((object)new { state = state.ToString().ToLowerInvariant() });
+	}
+
+	// Signs this browser out of Seerr again. Without a sign-in, because it is called right after signing out of
+	// Jellyfin. It only ever ends the session whose cookie the caller sends, and only if it is that user's. It tells nothing.
+	[HttpPost("sso/end")]
+	[AllowAnonymous]
+	public async Task<ActionResult> SsoEnd([FromQuery] Guid? user)
+	{
+		if (!FromJellyfinPage())
+		{
+			return (ActionResult)(object)((ControllerBase)this).StatusCode(403);
+		}
+		// A tab left over from an earlier user must not sign out the one who is here now.
+		if (await _sessions.EndAsync(SeerrCookie.Read(((ControllerBase)this).Request), user, wait: false).ConfigureAwait(continueOnCapturedContext: false))
+		{
+			SeerrCookie.Clear(((ControllerBase)this).HttpContext, Settings());
+		}
+		return (ActionResult)(object)((ControllerBase)this).NoContent();
+	}
+
+	private static PluginConfiguration Settings()
+	{
+		return ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
+	}
+
+	// Only the plugin's own script on a Jellyfin page: a link, a form or a plain request from another site cannot carry
+	// this header, so none of them can sign this browser in or out. A token in the address is refused as well.
+	private bool FromJellyfinPage()
+	{
+		((ControllerBase)this).Response.Headers.CacheControl = ("no-store");
+		HttpRequest request = ((ControllerBase)this).Request;
+		string site = request.Headers["Sec-Fetch-Site"].ToString();
+		return request.Headers["X-Seerr-Bridge"].ToString() == "1"
+			&& (site.Length == 0 || string.Equals(site, "same-origin", StringComparison.OrdinalIgnoreCase))
+			&& !request.Query.ContainsKey("ApiKey") && !request.Query.ContainsKey("api_key");
+	}
+
+	private string? Token()
+	{
+		return PrincipalExtensions.FindFirstValue(((ControllerBase)this).User, "Jellyfin-Token");
 	}
 
 	private Guid UserId()
@@ -327,14 +333,6 @@ public class SeerrBridgeController : ControllerBase
 	{
 		var (ok, text) = await _seerr.CheckAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
 		return (ActionResult)new JsonResult((object)new { ok, text });
-	}
-
-	// Whether the browser page that asked uses https. Behind a TLS proxy Jellyfin itself may only see http, the
-	// browser's Origin header still tells.
-	private bool PageIsSecure()
-	{
-		HttpRequest request = ((ControllerBase)this).Request;
-		return request.IsHttps || request.Headers.Origin.ToString().StartsWith("https://", StringComparison.OrdinalIgnoreCase);
 	}
 
 	// The plugin repository answers only inside the home network: from the internet nobody can list or download
