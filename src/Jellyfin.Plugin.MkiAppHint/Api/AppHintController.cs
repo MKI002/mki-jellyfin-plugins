@@ -34,7 +34,9 @@ public class AppHintController : ControllerBase
 
 	private readonly WebPatcher _web;
 
-	public AppHintController(ISessionManager sessions, IUserManager users, Judge judge, PeopleStore people, CheckLog log, WebPatcher web)
+	private readonly Downloads _downloads;
+
+	public AppHintController(ISessionManager sessions, IUserManager users, Judge judge, PeopleStore people, CheckLog log, WebPatcher web, Downloads downloads)
 	{
 		_sessions = sessions;
 		_users = users;
@@ -42,6 +44,7 @@ public class AppHintController : ControllerBase
 		_people = people;
 		_log = log;
 		_web = web;
+		_downloads = downloads;
 	}
 
 	// The web client script. Static, holds no data.
@@ -74,7 +77,7 @@ public class AppHintController : ControllerBase
 		}
 		var app = App.For(request.Platform);
 		string? device = User.FindFirstValue("Jellyfin-DeviceId");
-		if (app == null || !IsInAudience(user) || !_people.IsDue(user.Id, Plugin.Days) || string.IsNullOrEmpty(device))
+		if (app == null || !IsInAudience(user) || !_people.IsDue(user.Id, Plugin.Config.Repeat, Plugin.Days) || string.IsNullOrEmpty(device))
 		{
 			return new JsonResult(new { Answer = "no" });
 		}
@@ -84,7 +87,8 @@ public class AppHintController : ControllerBase
 		{
 			return new JsonResult(new { Answer = "wait" });
 		}
-		if (!string.Equals(session.Client, Judge.WebClient, StringComparison.Ordinal))
+		var video = session.NowPlayingItem.Id;
+		if (!string.Equals(session.Client, Judge.WebClient, StringComparison.Ordinal) || !_people.IsDue(user.Id, Plugin.Config.Repeat, Plugin.Days, video))
 		{
 			return new JsonResult(new { Answer = "no" });
 		}
@@ -98,7 +102,7 @@ public class AppHintController : ControllerBase
 		}
 		Log(session, user, request.Platform!, verdict.Code);
 		return verdict.Code == "show"
-			? new JsonResult(new { Answer = "show", AppName = app.Name, app.Link, app.Note, Message = Message(), Plugin.Days })
+			? new JsonResult(new { Answer = "show", Video = video, AppName = app.Name, app.Link, app.Store, Downloads = Files(request.Platform!), Message = Message(), UserName = user.Username })
 			: new JsonResult(new { Answer = "no" });
 	}
 
@@ -115,7 +119,7 @@ public class AppHintController : ControllerBase
 		}
 		switch (request.What)
 		{
-			case "shown": _people.Shown(user.Id); break;
+			case "shown": _people.Shown(user.Id, Plugin.Config.Repeat == HintRepeat.Video ? request.Video : null); break;
 			case "opened": _people.Opened(user.Id); break;
 			case "never": _people.Never(user.Id); break;
 			default: return BadRequest();
@@ -134,7 +138,7 @@ public class AppHintController : ControllerBase
 			People = _users.GetUsers().Select(u => (u.Username, Person: _people.Get(u.Id))).Where(x => x.Person != Person.New)
 				.OrderByDescending(x => x.Person.LastShown).Select(x => new { Name = x.Username, x.Person.LastShown, x.Person.LastOpened, x.Person.Shown, x.Person.Never }),
 			Checks = _log.All(),
-			Apps = App.All.Select(a => new { Platform = a.Key, a.Value.Name, a.Value.Link, a.Value.Note }),
+			Apps = App.All.Select(a => new { Platform = a.Key, a.Value.Name, a.Value.Link, a.Value.Store, Downloads = Files(a.Key) }),
 			WebClientProblem = Plugin.Config.Audience != HintAudience.Off && !_web.IsInPlace()
 		});
 	}
@@ -153,6 +157,13 @@ public class AppHintController : ControllerBase
 		HintAudience.Admins => user.HasPermission(PermissionKind.IsAdministrator),
 		_ => false
 	};
+
+	// Which of its installers a computer needs, only the browser can tell.
+	private object? Files(string platform)
+	{
+		string start = platform + "-";
+		return platform is "windows" or "mac" ? _downloads.Links().Where(l => l.Key.StartsWith(start, StringComparison.Ordinal)).ToDictionary(l => l.Key[start.Length..], l => l.Value) : null;
+	}
 
 	private static string Message()
 	{
@@ -199,4 +210,7 @@ public class CheckRequest
 public class SeenRequest
 {
 	public string? What { get; set; }
+
+	// With "shown": the video from the answer to Check. Only counts for the caller's own list.
+	public Guid? Video { get; set; }
 }

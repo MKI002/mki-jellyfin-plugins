@@ -2,7 +2,7 @@
 (function () {
   'use strict';
   var ID = '07764254-c534-4789-8543-9fca8fc3cc37', MIN = 6e4, DAY = 864e5;
-  MkiDemo.plugin(ID, { Audience: 'Everyone', DaysBetween: 7, Message: '' });
+  MkiDemo.plugin(ID, { Audience: 'Everyone', Repeat: 'Days', DaysBetween: 7, Message: '' });
   MkiDemo.serve('MkiAppHint/client.js', 'MkiAppHint/client.js');
 
   var people = [
@@ -17,14 +17,14 @@
     check(4 * 60 * MIN, 'Jordan', 'Edge Chromium', 'windows', 'Nine Winters', 'copied', ['AudioCodecNotSupported']),
     check(7 * 60 * MIN, 'Kim', 'Chrome Android', 'android', 'Glass Mountain', 'bitrate', ['ContainerBitrateExceedsLimit'])
   ];
-  var desktop = 'https://github.com/jellyfin/jellyfin-desktop/releases/latest';
+  var files = 'https://github.com/jellyfin/jellyfin-desktop/releases/download/v1.12.0/JellyfinMediaPlayer-1.12.0-';
   MkiDemo.route('GET', /^MkiAppHint\/Overview$/, function () {
     return {
       People: people, Checks: checks, WebClientProblem: false,
       Apps: [
-        { Platform: 'windows', Name: 'Jellyfin', Link: desktop, Note: 'On that page, pick the file that ends in windows-x64.exe.' },
-        { Platform: 'android', Name: 'Jellyfin', Link: 'https://play.google.com/store/apps/details?id=org.jellyfin.mobile', Note: '' },
-        { Platform: 'ios', Name: 'Swiftfin', Link: 'https://apps.apple.com/app/swiftfin/id1604098728', Note: '' }
+        { Platform: 'windows', Name: 'Jellyfin', Link: '', Store: '', Downloads: { x64: files + 'windows-x64.exe', x86: files + 'windows-x86.exe' } },
+        { Platform: 'android', Name: 'Jellyfin', Link: 'https://play.google.com/store/apps/details?id=org.jellyfin.mobile', Store: 'Google Play' },
+        { Platform: 'ios', Name: 'Swiftfin', Link: 'https://apps.apple.com/app/swiftfin/id1604098728', Store: 'the App Store' }
       ]
     };
   });

@@ -698,7 +698,7 @@
 #MkiAppHintConfigPage .ah-stage::after { content: ""; position: absolute; left: 16px; right: 16px; bottom: 16px; height: 4px; border-radius: 2px; background: linear-gradient(90deg, #00a4dc 12%, rgba(255,255,255,.3) 12%); }
 #MkiAppHintConfigPage .ah-stage .mkiah { position: absolute; top: 14px; right: 14px; left: auto; width: 25em; max-width: calc(100% - 28px); z-index: 1; }
 #MkiAppHintConfigPage .ah-stage--phone { max-width: 340px; margin-left: auto; margin-right: auto; }
-#MkiAppHintConfigPage .ah-stage .mkiah a { color: #fff; }
+#MkiAppHintConfigPage .ah-stage .mkiah--steps { position: relative; top: auto; right: auto; margin: 14px auto 36px; width: 34em; }
 
 #MkiAppHintConfigPage .ah-when { list-style: none; margin: 0; padding: 0; display: grid; gap: 9px; align-content: start; }
 #MkiAppHintConfigPage .ah-when li { display: flex; gap: 9px; align-items: flex-start; font-size: .88rem; line-height: 1.45; color: var(--mk-dim); }
@@ -739,7 +739,7 @@
       <span class="mk-tile__sub" id="ahTileSawSub"></span>
     </button>
     <button type="button" class="mk-tile" data-goto="ahPeopleCard">
-      <span class="mk-tile__label"><span class="material-icons mk-ic" aria-hidden="true">download</span>Opened the app page</span>
+      <span class="mk-tile__label"><span class="material-icons mk-ic" aria-hidden="true">download</span>Wanted the app</span>
       <span class="mk-tile__value" id="ahTileGot">…</span>
       <span class="mk-tile__sub" id="ahTileGotSub"></span>
     </button>
@@ -759,7 +759,7 @@
 </header>
 
 <div class="mk-bar">
-  <p class="ah-barinfo"><span class="material-icons mk-ic" aria-hidden="true">tune</span><span>3 settings · each change saves itself, with undo</span></p>
+  <p class="ah-barinfo"><span class="material-icons mk-ic" aria-hidden="true">tune</span><span>4 settings · each change saves itself, with undo</span></p>
 </div>
 
 <div class="mk-main ah-grid">
@@ -778,8 +778,16 @@
         <input type="radio" name="ahWho" id="ahWho2" value="Everyone" data-key="Audience"><label for="ahWho2" data-name="Everyone">Everyone</label>
       </div></div>
     </div>
-    <div class="mk-row" data-find="days often weekly interval">
-      <div class="mk-row__text"><label class="mk-row__label" for="ahDays">At most once every</label><span class="mk-row__desc">Per person, on all their browsers together.</span></div>
+    <div class="mk-row mk-row--wide" data-find="how often repeat always every video daily weekly">
+      <div class="mk-row__text"><span class="mk-row__label" id="ahRepL">How often</span><span class="mk-row__desc" id="ahRepD"></span></div>
+      <div class="mk-row__control"><div class="mk-seg" role="radiogroup" aria-labelledby="ahRepL" aria-describedby="ahRepD">
+        <input type="radio" name="ahRep" id="ahRep0" value="Always" data-key="Repeat" data-label="How often"><label for="ahRep0" data-name="Every time">Every time</label>
+        <input type="radio" name="ahRep" id="ahRep1" value="Video" data-key="Repeat"><label for="ahRep1" data-name="Once per video">Once per video</label>
+        <input type="radio" name="ahRep" id="ahRep2" value="Days" data-key="Repeat"><label for="ahRep2" data-name="By days">By days</label>
+      </div></div>
+    </div>
+    <div class="mk-row" id="ahDaysRow" data-find="days often daily weekly interval">
+      <div class="mk-row__text"><label class="mk-row__label" for="ahDays">At most once every</label><span class="mk-row__desc">1 is daily, 7 is weekly.</span></div>
       <div class="mk-row__control ah-days">
         <div class="mk-stepper"><button type="button" data-step="-1" aria-label="Fewer days"><span class="material-icons mk-ic" aria-hidden="true">remove</span></button><input type="number" id="ahDays" data-key="DaysBetween" data-label="At most once every" data-unit="days" data-validate="int" min="1" max="365" inputmode="numeric"><button type="button" data-step="1" aria-label="More days"><span class="material-icons mk-ic" aria-hidden="true">add</span></button></div>
         <span class="mk-unit">days</span>
@@ -798,7 +806,7 @@
 <section class="mk-card" aria-labelledby="ahPrevT">
   <div class="mk-card__head">
     <span class="mk-card__icon"><span class="material-icons mk-ic" aria-hidden="true">preview</span></span>
-    <div class="mk-card__titles"><h2 class="mk-card__title" id="ahPrevT">Preview</h2><p class="mk-card__desc">The real card. The button picks the app for the device.</p></div>
+    <div class="mk-card__titles"><h2 class="mk-card__title" id="ahPrevT">Preview</h2><p class="mk-card__desc">The real card. Press the button to see what comes next.</p></div>
   </div>
   <div class="mk-card__body">
     <div class="mk-seg" role="radiogroup" aria-label="Device in the preview">
@@ -1697,6 +1705,11 @@ var RESULTS = {
     live: ['plain', 'live_tv', 'Live TV'],
     unclear: ['plain', 'help', 'Unclear, stayed quiet']
 };
+var OFTEN = {
+    Always: 'At every playback the app would have spared your server.',
+    Video: 'Once per person for each film or episode.',
+    Days: 'Per person, on all their browsers together.'
+};
 var REASONS = {
     VideoCodecNotSupported: 'video codec', VideoProfileNotSupported: 'video profile', VideoRangeTypeNotSupported: 'HDR', VideoCodecTagNotSupported: 'video codec tag', VideoLevelNotSupported: 'video level',
     VideoResolutionNotSupported: 'resolution', VideoBitDepthNotSupported: 'bit depth', VideoFramerateNotSupported: 'frame rate', SubtitleCodecNotSupported: 'subtitles', ContainerNotSupported: 'container',
@@ -1723,10 +1736,11 @@ $('#ahRefresh').addEventListener('click', refresh);
 
 function render() {
     if (!kit.loaded()) return;
-    var who = audience(), people = (data && data.People) || [], checks = (data && data.Checks) || [], days = kit.saved('DaysBetween');
+    var who = audience(), people = (data && data.People) || [], checks = (data && data.Checks) || [], days = kit.saved('DaysBetween'), rep = kit.saved('Repeat') || 'Days';
     var opened = people.filter(function (p) { return p.LastOpened; }).length, never = people.filter(function (p) { return p.Never; }).length, saw = people.filter(function (p) { return p.Shown; }).length;
     fill($('#ahTileWho'), who === 'Everyone' ? 'Everyone' : who === 'Admins' ? 'Only admins' : 'Off');
-    fill($('#ahTileWhoSub'), who === 'Off' ? 'Nobody sees anything' : 'At most every ' + kit.plural(days, 'day'));
+    fill($('#ahTileWhoSub'), who === 'Off' ? 'Nobody sees anything' : rep === 'Always' ? 'Every time' : rep === 'Video' ? 'Once per video' : 'At most every ' + kit.plural(days, 'day'));
+    fill($('#ahRepD'), OFTEN[rep]); $('#ahDaysRow').hidden = rep !== 'Days';
     fill($('#ahTileSaw'), data ? kit.num(saw) : '…');
     fill($('#ahTileSawSub'), (saw === 1 ? 'person' : 'people') + (never ? ' · ' + never + ' said no' : ''));
     fill($('#ahTileGot'), data ? kit.num(opened) : '…');
@@ -1751,7 +1765,7 @@ function renderPeople(people) {
         var r = el('div', 'mk-list__row'), a = el('div'), b = el('div');
         a.appendChild(el('b', null, p.Name));
         a.appendChild(el('small', null, p.Shown ? 'Saw it ' + kit.plural(p.Shown, 'time') + ', last ' + when(p.LastShown) : 'Has not seen it since'));
-        if (p.LastOpened) b.appendChild(chip(['ok', 'download', 'Opened the app page']));
+        if (p.LastOpened) b.appendChild(chip(['ok', 'download', 'Pressed Get the app']));
         if (p.Never) b.appendChild(chip(['plain', 'notifications_off', 'Does not want it again']));
         if (!p.LastOpened && !p.Never) b.appendChild(chip(['plain', 'visibility', 'Only saw it']));
         r.appendChild(a); r.appendChild(b); box.appendChild(r);
@@ -1759,7 +1773,7 @@ function renderPeople(people) {
 }
 $('#ahReset').addEventListener('click', function () {
     kit.confirm({ title: 'Start over for everyone?', body: 'Forgets who saw the hint and when, also for those who chose not to see it again. They can all see it again at their next transcode.', ok: 'Start over', okIcon: 'restart_alt', icon: 'restart_alt', tone: 'warn' }).then(function (ok) {
-        if (ok) kit.api('POST', 'MkiAppHint/Reset').then(function () { kit.toast('Everyone can see the hint again'); refresh(); }, function () { kit.toast('That did not work. Please try again.', { bad: true }); });
+        if (ok) kit.api('POST', 'MkiAppHint/Reset', undefined, false).then(function () { kit.toast('Everyone can see the hint again'); refresh(); }, function () { kit.toast('That did not work. Please try again.', { bad: true }); });
     });
 });
 
@@ -1779,21 +1793,30 @@ function renderLog(checks) {
 
 /* ---------- preview: the card itself comes from the web client script ---------- */
 function withCard() {
-    if (window.MkiAppHint && window.MkiAppHint.card) return Promise.resolve(window.MkiAppHint.card);
+    if (window.MkiAppHint && window.MkiAppHint.card) return Promise.resolve(window.MkiAppHint);
     return new Promise(function (ok, no) {
         var s = document.createElement('script');
-        s.src = ApiClient.getUrl('MkiAppHint/client.js'); s.onload = function () { ok(window.MkiAppHint.card); }; s.onerror = no;
+        s.src = ApiClient.getUrl('MkiAppHint/client.js'); s.onload = function () { ok(window.MkiAppHint); }; s.onerror = no;
         document.head.appendChild(s);
     });
 }
+var waiting = 0, me = '';
+ApiClient.getCurrentUser().then(function (u) { me = (u && u.Name) || ''; }, function () { /* the step then reads "Sign in" */ });
 function preview() {
+    clearTimeout(waiting);
     if (!data) return;
     var pick = $$('input[name="ahDev"]').filter(function (x) { return x.checked; })[0].value;
     var app = data.Apps.filter(function (a) { return a.Platform === pick; })[0], stage = $('#ahStage');
-    withCard().then(function (card) {
-        function again() { setTimeout(preview, 1200); }
-        var c = card({ mobile: pick !== 'windows', appName: app.Name, link: app.Link, note: app.Note, message: String(kit.read('Message') || '').trim(), server: /^https?:/.test(ApiClient.serverAddress()) ? ApiClient.serverAddress() : 'https://jellyfin.example.org',
-            onGet: function () {}, onNever: function () { c.classList.remove('is-on'); again(); }, onClose: function () { c.classList.remove('is-on'); again(); } });
+    withCard().then(function (hint) {
+        function again() { clearTimeout(waiting); waiting = setTimeout(preview, 1200); }
+        function next() {
+            var files = app.Downloads;
+            stage.textContent = '';
+            stage.appendChild(hint.steps({ platform: pick, appName: app.Name, userName: me, link: app.Link, store: app.Store, files: files, file: files && files.x64, video: true,
+                server: /^https?:/.test(ApiClient.serverAddress()) ? ApiClient.serverAddress() : 'https://jellyfin.example.org', onClose: preview }));
+        }
+        var c = hint.card({ mobile: pick !== 'windows', appName: app.Name, message: String(kit.read('Message') || '').trim(),
+            onGet: next, onNever: function () { c.classList.remove('is-on'); again(); }, onClose: function () { c.classList.remove('is-on'); again(); } });
         c.classList.add('is-on');
         stage.classList.toggle('ah-stage--phone', pick !== 'windows');
         stage.textContent = ''; stage.appendChild(c);
