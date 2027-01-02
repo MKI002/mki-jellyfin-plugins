@@ -13,7 +13,7 @@
   function check(ago, user, device, platform, item, code, reasons) { return { At: MkiDemo.ago(ago), UserName: user, DeviceName: device, Platform: platform, ItemName: item, Code: code, Reasons: reasons || [] }; }
   var checks = [
     check(26 * MIN, 'Alex', 'Firefox', 'windows', 'Harbor Lights', 'show', ['VideoRangeTypeNotSupported']),
-    check(95 * MIN, 'Kim', 'Chrome Android', 'android', 'Paper Planes \u00b7 The Long Way Home', 'device', ['VideoCodecNotSupported']),
+    check(95 * MIN, 'Kim', 'Chrome Android', 'android', 'Paper Planes \u00b7 The Long Way Home', 'show', ['AudioCodecNotSupported', 'AudioChannelsNotSupported']),
     check(4 * 60 * MIN, 'Jordan', 'Edge Chromium', 'windows', 'Nine Winters', 'copied', ['AudioCodecNotSupported']),
     check(7 * 60 * MIN, 'Kim', 'Chrome Android', 'android', 'Glass Mountain', 'bitrate', ['ContainerBitrateExceedsLimit'])
   ];
