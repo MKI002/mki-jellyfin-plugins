@@ -336,11 +336,19 @@
     "guid": "b7d41e02-9c58-4f6a-8d13-5a2c7e9f4610",
     "name": "MKI Seerr Bridge",
     "overview": "Seerr inside Jellyfin: button, embedded view, search and sign-in.",
-    "description": "Brings Seerr into the Jellyfin web client: a button in the header and side menu, Seerr embedded in Jellyfin instead of a redirect, Seerr suggestions under Jellyfin search results with one-click requests attributed to the right user, optional single sign-on via Quick Connect, and a compatibility bridge for clients that still send legacy X-Emby authorization headers.",
+    "description": "Brings Seerr into the Jellyfin web client: a button in the header and side menu, Seerr embedded in Jellyfin instead of a redirect, Seerr suggestions under Jellyfin search results with one-click requests attributed to the right user, optional single sign-on, and a compatibility bridge for clients that still send legacy X-Emby authorization headers.",
     "owner": "MKI",
     "category": "General",
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.SeerrBridge/logo.png",
     "versions": [
+      {
+        "version": "1.7.0.0",
+        "changelog": "Single sign-on to Seerr was rebuilt. When one person signs out of Jellyfin and another signs in, Seerr can no longer open as the first person, even without reloading the page. Signing in to Seerr by hand after signing out there no longer hangs. A Seerr sign-in now ends together with the Jellyfin sign-in behind it: when you sign out, change your password elsewhere, or when the account is disabled or removed. The sign-in cookie lasts three minutes at a time instead of 30 days. Quick Connect is no longer needed, and Seerr no longer receives a Jellyfin access token. If single sign-on fails for any reason, Seerr shows its normal sign-in. After the update, everyone is signed out of Seerr once in this browser.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.29.0/seerrbridge_1.7.0.0.zip",
+        "checksum": "cd5d66ec831c954a9509eb29be690c9f",
+        "timestamp": "2027-01-02T12:20:08Z"
+      },
       {
         "version": "1.6.2.0",
         "changelog": "The Requests button is back in the side menu on phones and small windows, including the Jellyfin app for Android. Jellyfin 12 has a new side menu there, and the button only went into the old one. It sits below the libraries and opens Seerr inside Jellyfin. On phones, Jellyfin's header no longer covers the top of Seerr.",
