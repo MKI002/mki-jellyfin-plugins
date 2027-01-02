@@ -126,7 +126,12 @@
 
   function setMenuEntry() {
     if (!cfg || !cfg.enabled || !cfg.showInDrawer) { return; }
+    setClassicMenuEntry();
+    setModernMenuEntry();
+  }
 
+  /* Side menu of the classic layout. */
+  function setClassicMenuEntry() {
     var existing = document.querySelector('a[data-seerr-menu]');
     if (existing) {
       var text = existing.querySelector('.navMenuOptionText');
@@ -156,12 +161,67 @@
     list.appendChild(entry);
   }
 
+  /* Side menu of the modern layout: phones, small windows and the Jellyfin
+     phone apps, which show this same web client. It only exists below the
+     width at which the header has room for the library buttons.
+
+     The entry goes below the libraries, or below Home and Favorites for
+     somebody who cannot see any library. */
+  function setModernMenuEntry() {
+    var list = document.querySelector('.MuiDrawer-paper ul[aria-labelledby="libraries-subheader"]');
+    if (!list) {
+      var favorites = document.querySelector('.MuiDrawer-paper a[href="#/home?tab=1"]');
+      list = favorites && favorites.closest('ul');
+    }
+    var existing = document.querySelector('li[data-seerr-drawer]');
+    if (!list) { return; }
+
+    if (!existing) {
+      var links = list.querySelectorAll('li a.MuiListItemButton-root');
+      var template = links.length && links[links.length - 1].closest('li');
+      if (!template) { return; }
+
+      existing = template.cloneNode(true);
+      existing.setAttribute('data-seerr-drawer', '1');
+      var link = existing.querySelector('a');
+      link.setAttribute('href', ROUTE);
+      link.classList.remove('Mui-selected', 'Mui-focusVisible');
+      link.removeAttribute('aria-current');
+
+      // A tap in progress on the template must not be copied along.
+      var ripple = existing.querySelector('.MuiTouchRipple-root');
+      if (ripple) { ripple.textContent = ''; }
+
+      var svg = existing.querySelector('svg');
+      if (svg) {
+        var path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+        path.setAttribute('d', SYMBOL);
+        svg.textContent = '';
+        svg.appendChild(path);
+        svg.setAttribute('data-testid', 'SeerrIcon');
+      }
+    }
+
+    var name = existing.querySelector('.MuiListItemText-primary');
+    if (name && name.textContent !== label()) { name.textContent = label(); }
+
+    // Also moves the entry when the libraries arrive later than the menu, or
+    // when Jellyfin adds one below it. Untouched otherwise: every change here
+    // would wake the observer again.
+    if (list.lastElementChild !== existing) { list.appendChild(existing); }
+  }
+
   /* ---------------------------------------------------------- Embedded view */
 
+  /* Jellyfin 12 keeps the classic header in the page, empty and zero pixels
+     high, next to the one that is shown. The first one with a height counts. */
   function headerHeight() {
-    var header = document.querySelector('header.MuiAppBar-root, .skinHeader');
-    var h = header ? Math.round(header.getBoundingClientRect().height) : 0;
-    return h > 0 ? h : 56;
+    var headers = document.querySelectorAll('header.MuiAppBar-root, .skinHeader');
+    for (var i = 0; i < headers.length; i++) {
+      var h = Math.round(headers[i].getBoundingClientRect().height);
+      if (h > 0) { return h; }
+    }
+    return 56;
   }
 
   /* Which path inside Seerr should be shown?

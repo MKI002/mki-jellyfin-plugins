@@ -6,7 +6,7 @@ Brings [Seerr](https://github.com/seerr-team/seerr) (formerly Jellyseerr) into t
 
 ## Features
 
-- **Menu button.** A Seerr button in the header and in the side menu on mobile. Labelled "Requests" unless you set your own label.
+- **Menu button.** A Seerr button in the header, and in the side menu on phones and small windows. The Jellyfin app for Android shows the same web client, so the button is there too. Labelled "Requests" unless you set your own label.
 - **Embedded view.** Seerr opens inside Jellyfin instead of in a new tab.
 - **Search suggestions.** Seerr results appear below Jellyfin's own search results. Titles already in the library can be hidden, and users can request directly from the list.
 - **Import status.** A title in the search results shows "Importing …" between the end of its download and the moment it is in the library, and changes by itself while the search page stays open. Seerr's own pages have no such status and keep showing "Requested" for that time.
