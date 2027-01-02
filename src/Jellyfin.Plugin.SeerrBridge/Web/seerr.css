@@ -30,6 +30,46 @@ body.sb-active {
   overflow: hidden;
 }
 
+/* Jellyfin marks a focused menu entry by script, which a copied entry does not
+   get. Same colour, set here. */
+li[data-seerr-drawer] a:focus-visible {
+  background-color: var(--jf-palette-action-focus);
+}
+
+/* Jellyfin has no side menu on pages it does not know, so on phones it puts
+   the library buttons into the header instead. They do not fit there and push
+   the icons into a second row. Keep the server button, which leads home, and
+   the icons. 900px is where the header has room for the library buttons. */
+@media (max-width: 899.95px) {
+  body.sb-active header.MuiAppBar-root .MuiToolbar-root {
+    flex-wrap: nowrap;
+  }
+
+  body.sb-active header.MuiAppBar-root .MuiStack-root {
+    min-width: 0;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* A long server name ends in an ellipsis. That needs a block: the button is
+     a flex box, where text-overflow does nothing. */
+  body.sb-active header.MuiAppBar-root .MuiStack-root > [href="#/"] {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+
+  body.sb-active header.MuiAppBar-root .MuiStack-root > [href="#/"] .MuiButton-startIcon {
+    display: inline-flex;
+    vertical-align: middle;
+  }
+
+  body.sb-active header.MuiAppBar-root .MuiStack-root > :not([href="#/"]) {
+    display: none;
+  }
+}
+
 /* ------------------------------------------------------- Search suggestions */
 
 .sb-section {
