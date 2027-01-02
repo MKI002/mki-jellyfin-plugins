@@ -28,9 +28,10 @@ public sealed class App
 
 	private static readonly Dictionary<string, App> ByPlatform = new(StringComparer.Ordinal)
 	{
-		["windows"] = Desktop.At("https://github.com/jellyfin/jellyfin-desktop/releases/latest", "On that page, pick the file that ends in windows-x64.exe."),
-		["mac"] = Desktop.At("https://github.com/jellyfin/jellyfin-desktop/releases/latest", "On that page, pick the .dmg file for your Mac."),
-		["linux"] = Desktop.At("https://flathub.org/apps/details/org.jellyfin.JellyfinDesktop", string.Empty),
+		// Windows and Mac get the installer itself (Downloads), everyone else a store page.
+		["windows"] = Desktop,
+		["mac"] = Desktop,
+		["linux"] = new App { Name = Desktop.Name, Profile = Desktop.Profile, Link = "https://flathub.org/apps/details/org.jellyfin.JellyfinDesktop", Store = "Flathub" },
 
 		// Jellyfin for Android plays with ExoPlayer, which uses the phone's own decoders (DeviceProfileBuilder.kt).
 		// Whether the phone has one for this very file is asked in the browser (NeedsDecoder). Styled subtitles (ASS)
@@ -40,6 +41,7 @@ public sealed class App
 		{
 			Name = "Jellyfin",
 			Link = "https://play.google.com/store/apps/details?id=org.jellyfin.mobile",
+			Store = "Google Play",
 			ChecksDecoder = _ => true,
 			Profile = new DeviceProfile
 			{
@@ -65,6 +67,7 @@ public sealed class App
 		{
 			Name = "Swiftfin",
 			Link = "https://apps.apple.com/app/swiftfin/id1604098728",
+			Store = "the App Store",
 			ChecksDecoder = codec => codec == "av1",
 			Profile = new DeviceProfile
 			{
@@ -90,10 +93,11 @@ public sealed class App
 
 	public string Name { get; private init; } = string.Empty;
 
+	// The app's page in a store. Empty where the browser downloads the installer.
 	public string Link { get; private init; } = string.Empty;
 
-	// What to look for behind the link, where that is not obvious.
-	public string Note { get; private init; } = string.Empty;
+	// The store's name as it reads after "Open".
+	public string Store { get; private init; } = string.Empty;
 
 	public DeviceProfile Profile { get; private init; } = new();
 
@@ -102,8 +106,6 @@ public sealed class App
 
 	// Null for everything without an app that is known to help: TVs, consoles, Chromebooks, unknown devices.
 	public static App? For(string? platform) => platform != null && ByPlatform.TryGetValue(platform, out var app) ? app : null;
-
-	private App At(string link, string note) => new() { Name = Name, Link = link, Note = note, Profile = Profile, ChecksDecoder = ChecksDecoder };
 
 	private static DirectPlayProfile Video(string containers, string video, string audio) =>
 		new() { Type = DlnaProfileType.Video, Container = containers, VideoCodec = video, AudioCodec = audio };

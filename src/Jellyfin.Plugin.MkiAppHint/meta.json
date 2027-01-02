@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.0.2.0",
-  "changelog": "The hint now also shows for videos above 8 Mbit/s. They were wrongly judged as \"App would transcode too\", which kept it quiet for most good-quality films."
+  "version": "1.1.0.0",
+  "changelog": "Get the app now starts the right installer for Windows and Mac by itself, without a visit to GitHub. The next steps then show large in the middle, with the server address, and stay until closed, also after a trip to the app store. New choices for how often the hint shows: every time, once per video, or by days. Fixes the error message after Start over, which had worked."
 }

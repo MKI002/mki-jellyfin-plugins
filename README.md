@@ -149,12 +149,12 @@ Administrators have 4K from the start, everyone else does not, including users y
     </td>
     <td valign="top">
       <b><a href="src/Jellyfin.Plugin.MkiAppHint">MKI App Hint</a></b><br>
-      Many videos transcode only because someone watches in a browser. App Hint tells them that the app would play this one in original quality, with a button to the right app for their device.
+      Many videos transcode only because someone watches in a browser. App Hint tells them that the app would play this one in original quality, with a button that gets the right app for their device, no GitHub involved.
     </td>
   </tr>
 </table>
 
-Before it says anything, Jellyfin plans the same file for that app, and phones are asked whether they have a decoder for it. If the app would transcode too, if a lower quality was picked, or if someone is on a TV or already in an app, nothing shows. It is a small card in the corner of the player, at most once a week per person, and "Don't show again" means it.
+Before it says anything, Jellyfin plans the same file for that app, and phones are asked whether they have a decoder for it. If the app would transcode too, if a lower quality was picked, or if someone is on a TV or already in an app, nothing shows. It is a small card in the corner of the player, as often as you choose, and "Don't show again" means it.
 
 ![The hint's settings and a live preview of the card in the player](docs/readme/apphint.png)
 

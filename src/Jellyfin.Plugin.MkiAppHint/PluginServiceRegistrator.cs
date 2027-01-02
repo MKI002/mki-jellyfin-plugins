@@ -18,6 +18,7 @@ public class PluginServiceRegistrator : IPluginServiceRegistrator
 		serviceCollection.AddSingleton<PeopleStore>();
 		serviceCollection.AddSingleton<CheckLog>();
 		serviceCollection.AddSingleton<Judge>();
+		serviceCollection.AddSingleton<Downloads>();
 		serviceCollection.AddSingleton<WebPatcher>();
 		serviceCollection.AddHostedService(sp => sp.GetRequiredService<WebPatcher>());
 	}
