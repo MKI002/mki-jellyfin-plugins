@@ -6,6 +6,6 @@
   "owner": "MKI",
   "category": "General",
   "targetAbi": "12.0.0.0",
-  "version": "1.0.1.0",
-  "changelog": "Own colors, red and coral, for the plugin image and the settings page. Before, they looked like MKI Screen Fit."
+  "version": "1.0.2.0",
+  "changelog": "The hint now also shows for videos above 8 Mbit/s. They were wrongly judged as \"App would transcode too\", which kept it quiet for most good-quality films."
 }
