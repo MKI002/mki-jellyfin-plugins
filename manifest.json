@@ -28,6 +28,14 @@
     "imageUrl": "https://raw.githubusercontent.com/MKI002/mki-jellyfin-plugins/main/src/Jellyfin.Plugin.MkiAppHint/logo.png",
     "versions": [
       {
+        "version": "1.1.0.0",
+        "changelog": "Get the app now starts the right installer for Windows and Mac by itself, without a visit to GitHub. The next steps then show large in the middle, with the server address, and stay until closed, also after a trip to the app store. New choices for how often the hint shows: every time, once per video, or by days. Fixes the error message after Start over, which had worked.",
+        "targetAbi": "12.0.0.0",
+        "sourceUrl": "https://github.com/MKI002/mki-jellyfin-plugins/releases/download/v1.27.0/mkiapphint_1.1.0.0.zip",
+        "checksum": "88ab1f8cb63b29779cc8aa115ade03a6",
+        "timestamp": "2027-01-02T11:21:26Z"
+      },
+      {
         "version": "1.0.2.0",
         "changelog": "The hint now also shows for videos above 8 Mbit/s. They were wrongly judged as \"App would transcode too\", which kept it quiet for most good-quality films.",
         "targetAbi": "12.0.0.0",
