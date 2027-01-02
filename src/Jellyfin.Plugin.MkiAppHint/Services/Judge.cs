@@ -24,6 +24,8 @@ public class Judge
 	// The name the web client gives itself. Apps built around it (desktop, Android, iOS, LG, Samsung) use their own.
 	public const string WebClient = "Jellyfin Web";
 
+	private const int NoLimit = 1_000_000_000;
+
 	private const TranscodeReason Bitrate = TranscodeReason.ContainerBitrateExceedsLimit | TranscodeReason.VideoBitrateNotSupported | TranscodeReason.AudioBitrateNotSupported;
 
 	// Jellyfin or the player could not tell what is wrong, so nobody can say that the app does better.
@@ -105,7 +107,8 @@ public class Judge
 
 	private StreamInfo? Plan(DeviceProfile profile, MediaSourceInfo source, int? audio, int? subtitle, User user, Guid itemId)
 	{
-		// The video has no reason of its own to stay under a limit here: a browser transcode for bitrate ended above.
+		// No bitrate limit: a browser transcode for bitrate ended above. It has to be said, because a profile without one
+		// is held to 8 Mbit/s, and most films are above that.
 		return new StreamBuilder(_encoder, NullLogger.Instance).GetOptimalVideoStream(new MediaOptions
 		{
 			Profile = profile,
@@ -116,6 +119,7 @@ public class Judge
 			ItemId = itemId,
 			AudioStreamIndex = audio,
 			SubtitleStreamIndex = subtitle,
+			MaxBitrate = NoLimit,
 			EnableDirectPlay = true,
 			EnableDirectStream = false,
 			AllowAudioStreamCopy = true,
