@@ -40,6 +40,7 @@ public class JellyseerrClient
 		_logger = logger;
 	}
 
+	// Null when Seerr could not be asked, an empty list when it has nothing (more) or is not set up.
 	public async Task<IReadOnlyList<TrendEntry>> PageAsync(string baseUrl, string apiKey, string route, int page, CancellationToken ct)
 	{
 		if (string.IsNullOrWhiteSpace(baseUrl) || string.IsNullOrWhiteSpace(apiKey)
@@ -71,12 +72,12 @@ public class JellyseerrClient
 						page,
 						(int)response.StatusCode
 					});
-					return Array.Empty<TrendEntry>();
+					return null;
 				}
 				if (response.Content.Headers.ContentLength > MaxResponse)
 				{
 					LoggerExtensions.LogWarning((ILogger)(object)_logger, "Seerr answered {Route} (page {Page}) with an oversized response", new object[2] { route, page });
-					return Array.Empty<TrendEntry>();
+					return null;
 				}
 				IReadOnlyList<TrendEntry> result;
 				// Already read in full by the client, which refuses anything above MaxResponseContentBufferSize.
@@ -123,9 +124,9 @@ public class JellyseerrClient
 		catch (Exception ex2) when (ex2 is not OperationCanceledException || !ct.IsCancellationRequested)
 		{
 			LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Seerr ({Route}, page {Page}) unreachable", new object[2] { route, page });
-			// Remembered as empty for a minute, so an unreachable Seerr costs one timeout per minute, not one per user.
-			_pageCache[requestUri] = (DateTime.UtcNow - CacheLifetime + TimeSpan.FromMinutes(1), Array.Empty<TrendEntry>());
-			return Array.Empty<TrendEntry>();
+			// Remembered for a minute, so an unreachable Seerr costs one timeout per minute, not one per user.
+			_pageCache[requestUri] = (DateTime.UtcNow - CacheLifetime + TimeSpan.FromMinutes(1), null);
+			return null;
 		}
 		throw null;
 	}

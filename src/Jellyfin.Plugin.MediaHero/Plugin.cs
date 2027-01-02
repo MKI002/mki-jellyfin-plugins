@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using Jellyfin.Plugin.MediaHero.Configuration;
 using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
@@ -11,7 +12,13 @@ namespace Jellyfin.Plugin.MediaHero;
 
 public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 {
+	// Below Jellyfin's folder for plugin settings.
+	public const string DataFolder = "MkiMediaHero";
+
 	public static Plugin? Instance { get; private set; }
+
+	// Set while the plugin is being uninstalled, so nothing writes its files again.
+	public static bool Uninstalled { get; private set; }
 
 	public override string Name => "MKI Media Hero";
 
@@ -27,6 +34,25 @@ public class Plugin : BasePlugin<PluginConfiguration>, IHasWebPages
 		{
 			DuplicateGuard.RetireOlderCopies(Id, logger);
 		}
+	}
+
+	public override void OnUninstalling()
+	{
+		Uninstalled = true;
+		try
+		{
+			// The saved lists go with the plugin.
+			string folder = Path.Combine(ApplicationPaths.PluginConfigurationsPath, DataFolder);
+			if (Directory.Exists(folder))
+			{
+				Directory.Delete(folder, true);
+			}
+		}
+		catch (Exception)
+		{
+			// Uninstalling must not fail because of a left-over file.
+		}
+		base.OnUninstalling();
 	}
 
 	public IEnumerable<PluginPageInfo> GetPages()
