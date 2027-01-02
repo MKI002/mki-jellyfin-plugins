@@ -1,7 +1,9 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -9,6 +11,7 @@ using Jellyfin.Data.Enums;
 using Jellyfin.Database.Implementations.Entities;
 using Jellyfin.Database.Implementations.Enums;
 using Jellyfin.Plugin.MediaHero.Configuration;
+using MediaBrowser.Common.Configuration;
 using MediaBrowser.Common.Plugins;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Library;
@@ -17,7 +20,7 @@ using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.MediaHero.Services;
 
-public class HeroBuilder
+public sealed class HeroBuilder : IDisposable
 {
 	private sealed class Collector
 	{
@@ -26,6 +29,9 @@ public class HeroBuilder
 		public Dictionary<Guid, List<(BaseItem Item, string Source)>> Buckets { get; } = new Dictionary<Guid, List<(BaseItem, string)>>();
 
 		public HashSet<Guid> Seen { get; } = new HashSet<Guid>();
+
+		// A source could not be read to the end, so the list may be shorter than it should be.
+		public bool Incomplete { get; set; }
 
 		public bool Done => Needed.Values.All((int v) => v <= 0);
 	}
@@ -47,29 +53,98 @@ public class HeroBuilder
 	// their own favourites. A list is never handed to anyone else.
 	private readonly ConcurrentDictionary<Guid, Snapshot> _states = new ConcurrentDictionary<Guid, Snapshot>();
 
+	// Lists of people who used Jellyfin within this time are kept fresh in the background.
+	private static readonly TimeSpan KeepFresh = TimeSpan.FromDays(1);
+
+	// Lists of people who stayed away longer are dropped. The same time as in the browser (STORAGE_DAYS).
+	private static readonly TimeSpan KeepList = TimeSpan.FromDays(7);
+
+	// How soon a build that could not read all its sources is tried again.
+	private static readonly TimeSpan RetryAfter = TimeSpan.FromMinutes(10);
+
 	// When each user last asked; the pre-warmer keeps the lists of recent users fresh and drops the rest.
 	private readonly ConcurrentDictionary<Guid, DateTime> _lastAsked = new ConcurrentDictionary<Guid, DateTime>();
 
-	private readonly ConcurrentDictionary<Guid, byte> _renewing = new ConcurrentDictionary<Guid, byte>();
+	// The build under way for each user, shared by everyone who waits for it. Also the lock for itself.
+	private readonly Dictionary<Guid, Task<Snapshot>> _renewing = new Dictionary<Guid, Task<Snapshot>>();
+
+	// The lists on disk, so that nobody has to wait for a new one after a restart.
+	private readonly SavedFile _file;
 
 	// Raised by Invalidate: a build that started before is thrown away instead of stored.
 	private int _generation;
 
-	public HeroBuilder(ILibraryManager libraryManager, IUserManager userManager, JellyseerrClient jellyseerr, ILogger<HeroBuilder> logger)
+	public HeroBuilder(ILibraryManager libraryManager, IUserManager userManager, JellyseerrClient jellyseerr, IApplicationPaths paths, ILogger<HeroBuilder> logger)
 	{
 		_libraryManager = libraryManager;
 		_userManager = userManager;
 		_jellyseerr = jellyseerr;
 		_logger = logger;
+		_file = new SavedFile(Path.Combine(paths.PluginConfigurationsPath, Plugin.DataFolder, "lists.json"), ToSave, logger);
+		FromSaved(_file.Load<Dictionary<Guid, SavedList>>());
+	}
+
+	public void Dispose()
+	{
+		// Not the gate: a build may still be holding it while Jellyfin shuts down.
+		_file.Dispose();
+	}
+
+	public sealed class SavedList
+	{
+		public DateTime BuiltUtc { get; set; }
+
+		public DateTime AskedUtc { get; set; }
+
+		public bool Complete { get; set; }
+
+		public List<HeroItem> Items { get; set; }
+	}
+
+	private object ToSave()
+	{
+		Dictionary<Guid, SavedList> lists = new Dictionary<Guid, SavedList>();
+		foreach (KeyValuePair<Guid, DateTime> entry in _lastAsked)
+		{
+			if (Current(entry.Key, out Snapshot snapshot))
+			{
+				lists[entry.Key] = new SavedList
+				{
+					BuiltUtc = snapshot.BuiltUtc,
+					AskedUtc = entry.Value,
+					Complete = snapshot.Complete,
+					Items = snapshot.Items.ToList()
+				};
+			}
+		}
+		return lists;
+	}
+
+	private void FromSaved(Dictionary<Guid, SavedList> lists)
+	{
+		DateTime now = DateTime.UtcNow;
+		foreach (KeyValuePair<Guid, SavedList> entry in lists ?? new Dictionary<Guid, SavedList>())
+		{
+			SavedList list = entry.Value;
+			// A time in the future (the clock was wrong) would keep the list from ever being renewed.
+			if (list?.Items == null || list.BuiltUtc > now || list.AskedUtc > now || now - list.AskedUtc > KeepList)
+			{
+				continue;
+			}
+			_lastAsked[entry.Key] = list.AskedUtc;
+			_states[entry.Key] = new Snapshot(list.Items.Where((HeroItem i) => i != null).ToList(), list.BuiltUtc, 0, list.Complete, list.BuiltUtc);
+		}
 	}
 
 	public sealed class Snapshot
 	{
-		public Snapshot(IReadOnlyList<HeroItem> items, DateTime builtUtc, int generation)
+		public Snapshot(IReadOnlyList<HeroItem> items, DateTime builtUtc, int generation, bool complete, DateTime checkedUtc)
 		{
 			Items = items;
 			BuiltUtc = builtUtc;
 			Generation = generation;
+			Complete = complete;
+			CheckedUtc = checkedUtc;
 		}
 
 		public IReadOnlyList<HeroItem> Items { get; }
@@ -77,38 +152,48 @@ public class HeroBuilder
 		public DateTime BuiltUtc { get; }
 
 		public int Generation { get; }
+
+		// False when a source failed during the last build, so the next one should come soon.
+		public bool Complete { get; }
+
+		// When the last build for this list ended. Later than BuiltUtc when that build brought nothing better.
+		public DateTime CheckedUtc { get; }
 	}
 
 	public void Invalidate()
 	{
 		Interlocked.Increment(ref _generation);
 		_states.Clear();
+		_file.Changed();
 	}
 
 	public async Task<Snapshot> GetAsync(User user, CancellationToken ct)
 	{
 		PluginConfiguration cfg = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-		_lastAsked[user.Id] = DateTime.UtcNow;
-		if (Current(user.Id, out Snapshot snapshot))
+		DateTime now = DateTime.UtcNow;
+		if (!_lastAsked.TryGetValue(user.Id, out DateTime asked) || now - asked > TimeSpan.FromHours(1))
 		{
-			if (DateTime.UtcNow - snapshot.BuiltUtc >= Duration(cfg))
-			{
-				RenewInBackground(user.Id);
-			}
-			return snapshot;
+			_file.Changed();
 		}
-		await _gate.WaitAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
-		try
+		_lastAsked[user.Id] = now;
+		while (true)
 		{
-			if (Current(user.Id, out snapshot))
+			if (Current(user.Id, out Snapshot snapshot))
+			{
+				if (Due(snapshot, cfg, TimeSpan.Zero))
+				{
+					_ = RenewAsync(user.Id);
+				}
+				return snapshot;
+			}
+			// The build does not stop when this request does: someone who reloads the page while waiting must not
+			// start it all over again.
+			snapshot = await RenewAsync(user.Id).WaitAsync(ct).ConfigureAwait(continueOnCapturedContext: false);
+			if (snapshot.Generation == Volatile.Read(ref _generation))
 			{
 				return snapshot;
 			}
-			return await BuildAndCacheAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
-		}
-		finally
-		{
-			_gate.Release();
+			// The settings changed during the build: build once more with the new ones.
 		}
 	}
 
@@ -133,7 +218,7 @@ public class HeroBuilder
 		return list;
 	}
 
-	// Keeps the lists of users who asked within the last day fresh; forgets everyone else.
+	// Keeps the lists of users who asked within the last day fresh; forgets those who stayed away for long.
 	public void Prewarm()
 	{
 		PluginConfiguration cfg = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
@@ -141,16 +226,28 @@ public class HeroBuilder
 		TimeSpan leadIn = TimeSpan.FromSeconds(Math.Max(30.0, duration.TotalSeconds * 0.15));
 		foreach (KeyValuePair<Guid, DateTime> entry in _lastAsked.ToList())
 		{
-			if (DateTime.UtcNow - entry.Value > TimeSpan.FromDays(1) || _userManager.GetUserById(entry.Key) == null)
+			TimeSpan away = DateTime.UtcNow - entry.Value;
+			if (away > KeepList || _userManager.GetUserById(entry.Key) == null)
 			{
 				_lastAsked.TryRemove(entry.Key, out _);
 				_states.TryRemove(entry.Key, out _);
+				_file.Changed();
 			}
-			else if (!Current(entry.Key, out Snapshot snapshot) || DateTime.UtcNow - snapshot.BuiltUtc >= duration - leadIn)
+			else if (away <= KeepFresh && (!Current(entry.Key, out Snapshot snapshot) || Due(snapshot, cfg, leadIn)))
 			{
-				RenewInBackground(entry.Key);
+				_ = RenewAsync(entry.Key);
 			}
 		}
+	}
+
+	private static bool Due(Snapshot snapshot, PluginConfiguration cfg, TimeSpan leadIn)
+	{
+		TimeSpan duration = Duration(cfg);
+		if (!snapshot.Complete)
+		{
+			return DateTime.UtcNow - snapshot.CheckedUtc >= (duration < RetryAfter ? duration : RetryAfter);
+		}
+		return DateTime.UtcNow - snapshot.BuiltUtc >= duration - leadIn;
 	}
 
 	private static TimeSpan Duration(PluginConfiguration cfg)
@@ -165,57 +262,72 @@ public class HeroBuilder
 
 	// Call only while holding _gate. An empty result is kept too, so filters that match nothing do not
 	// cause a full build on every request.
-	private async Task<Snapshot> BuildAndCacheAsync(PluginConfiguration cfg, User user, CancellationToken ct)
+	private async Task<Snapshot> BuildAndCacheAsync(PluginConfiguration cfg, User user)
 	{
 		int generation = Volatile.Read(ref _generation);
-		IReadOnlyList<HeroItem> items = await BuildAsync(cfg, user, ct).ConfigureAwait(continueOnCapturedContext: false);
-		Snapshot snapshot = new Snapshot(items, DateTime.UtcNow, generation);
+		(IReadOnlyList<HeroItem> items, bool complete) = await BuildAsync(cfg, user, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
+		DateTime now = DateTime.UtcNow;
+		Snapshot snapshot = new Snapshot(items, now, generation, complete, now);
+		if (!complete && _states.TryGetValue(user.Id, out Snapshot previous) && previous.Generation == generation && previous.Items.Count > items.Count)
+		{
+			// Seerr is often still starting when Jellyfin is: the list from before is better than a short or empty one.
+			snapshot = new Snapshot(previous.Items, previous.BuiltUtc, generation, false, now);
+		}
 		if (generation == Volatile.Read(ref _generation))
 		{
 			_states[user.Id] = snapshot;
+			_file.Changed();
 		}
 		return snapshot;
 	}
 
-	private void RenewInBackground(Guid userId)
+	// Builds the user's list, or joins the build that is already under way.
+	private Task<Snapshot> RenewAsync(Guid userId)
 	{
-		if (!_renewing.TryAdd(userId, 0))
+		lock (_renewing)
 		{
-			return;
+			if (!_renewing.TryGetValue(userId, out Task<Snapshot> task))
+			{
+				task = Task.Run(() => RenewNowAsync(userId));
+				_renewing[userId] = task;
+			}
+			return task;
 		}
-		Task.Run(async delegate
+	}
+
+	private async Task<Snapshot> RenewNowAsync(Guid userId)
+	{
+		try
 		{
+			await _gate.WaitAsync().ConfigureAwait(continueOnCapturedContext: false);
 			try
 			{
-				User user = _userManager.GetUserById(userId);
-				if (user == null)
-				{
-					return;
-				}
+				User user = _userManager.GetUserById(userId) ?? throw new InvalidOperationException("The user no longer exists.");
 				PluginConfiguration cfg = ((BasePlugin<PluginConfiguration>)(object)Plugin.Instance)?.Configuration ?? new PluginConfiguration();
-				await _gate.WaitAsync(CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
-				try
-				{
-					await BuildAndCacheAsync(cfg, user, CancellationToken.None).ConfigureAwait(continueOnCapturedContext: false);
-				}
-				finally
-				{
-					_gate.Release();
-				}
-			}
-			catch (Exception ex)
-			{
-				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Background refresh of the banner failed", Array.Empty<object>());
+				return await BuildAndCacheAsync(cfg, user).ConfigureAwait(continueOnCapturedContext: false);
 			}
 			finally
 			{
-				_renewing.TryRemove(userId, out _);
+				_gate.Release();
 			}
-		});
+		}
+		catch (Exception ex)
+		{
+			LoggerExtensions.LogWarning((ILogger)(object)_logger, ex, "Building the banner failed", Array.Empty<object>());
+			throw;
+		}
+		finally
+		{
+			lock (_renewing)
+			{
+				_renewing.Remove(userId);
+			}
+		}
 	}
 
-	private async Task<IReadOnlyList<HeroItem>> BuildAsync(PluginConfiguration cfg, User user, CancellationToken ct)
+	private async Task<(IReadOnlyList<HeroItem> Items, bool Complete)> BuildAsync(PluginConfiguration cfg, User user, CancellationToken ct)
 	{
+		Stopwatch watch = Stopwatch.StartNew();
 		BaseItemKind[] types = ParseTypes(cfg.IncludeItemTypes);
 		List<(Guid Id, int Target)> targets = (from b in CompleteLibraries(cfg)
 			where b.Enabled && b.Count > 0
@@ -224,7 +336,7 @@ public class HeroBuilder
 			select b).ToList();
 		if (targets.Count == 0)
 		{
-			return Array.Empty<HeroItem>();
+			return (Array.Empty<HeroItem>(), true);
 		}
 		Collector bucket = new Collector();
 		foreach (var item in targets)
@@ -283,6 +395,7 @@ public class HeroBuilder
 			catch (OperationCanceledException) when (!ct.IsCancellationRequested)
 			{
 				LoggerExtensions.LogWarning((ILogger)(object)_logger, "Source {Source} skipped: Seerr took too long", new object[1] { source.Source });
+				bucket.Incomplete = true;
 			}
 			catch (OperationCanceledException)
 			{
@@ -291,6 +404,7 @@ public class HeroBuilder
 			catch (Exception ex2)
 			{
 				LoggerExtensions.LogWarning((ILogger)(object)_logger, ex2, "Source {Source} skipped", new object[1] { source.Source });
+				bucket.Incomplete = true;
 			}
 		}
 		List<(BaseItem, string)> list = new List<(BaseItem, string)>();
@@ -330,17 +444,18 @@ public class HeroBuilder
 		List<KeyValuePair<Guid, int>> list4 = bucket.Needed.Where((KeyValuePair<Guid, int> b) => b.Value > 0).ToList();
 		if (list4.Count > 0)
 		{
-			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built: {Count} items; targets not fully met: {Open}", new object[2]
+			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built in {Milliseconds} ms: {Count} items; targets not fully met: {Open}", new object[3]
 			{
+				watch.ElapsedMilliseconds,
 				list.Count,
 				string.Join(", ", list4.Select((KeyValuePair<Guid, int> o) => LibraryName(o.Key) + " short by " + o.Value))
 			});
 		}
 		else
 		{
-			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built: {Count} items, all targets met", new object[1] { list.Count });
+			LoggerExtensions.LogInformation((ILogger)(object)_logger, "Banner built in {Milliseconds} ms: {Count} items, all targets met", new object[2] { watch.ElapsedMilliseconds, list.Count });
 		}
-		return list.Select<(BaseItem, string), HeroItem>(((BaseItem Item, string Source) e) => ToHeroItem(e.Item, e.Source)).ToList();
+		return (list.Select<(BaseItem, string), HeroItem>(((BaseItem Item, string Source) e) => ToHeroItem(e.Item, e.Source)).ToList(), !bucket.Incomplete);
 	}
 
 	private bool TryAdd(Collector bucket, BaseItem item, SourceEntry source, PluginConfiguration cfg, User? user)
@@ -580,11 +695,17 @@ public class HeroBuilder
 			}
 			ct.ThrowIfCancellationRequested();
 			IReadOnlyList<TrendEntry> readOnlyList = await _jellyseerr.PageAsync(cfg.JellyseerrUrl, cfg.JellyseerrApiKey, route, page, ct).ConfigureAwait(continueOnCapturedContext: false);
+			if (readOnlyList == null)
+			{
+				bucket.Incomplete = true;
+				break;
+			}
 			if (readOnlyList.Count == 0)
 			{
 				break;
 			}
 			pages++;
+			ILookup<(int, string), BaseItem> owned = FindByTmdbIds(readOnlyList, types, roots);
 			foreach (TrendEntry item in readOnlyList)
 			{
 				if (remaining <= 0 || bucket.Done)
@@ -594,8 +715,9 @@ public class HeroBuilder
 				if (!(item.Popularity < (double)cfg.JellyseerrMinPopularity))
 				{
 					checkedCount++;
-					BaseItem val = FindByTmdbId(item.TmdbId, types, roots);
-					if (val != null && TryAdd(bucket, val, source, cfg, user))
+					// The same title can be in the library more than once, and this user may not be allowed to open every copy.
+					List<BaseItem> copies = owned[(item.TmdbId, item.MediaType)].ToList();
+					if (!copies.Any((BaseItem c) => bucket.Seen.Contains(c.Id)) && copies.Any((BaseItem c) => TryAdd(bucket, c, source, cfg, user)))
 					{
 						remaining--;
 						taken++;
@@ -606,31 +728,29 @@ public class HeroBuilder
 		LoggerExtensions.LogInformation((ILogger)(object)_logger, "Seerr {Route}: {Pages} pages, {Checked} titles checked, {Taken} taken", new object[4] { route, pages, checkedCount, taken });
 	}
 
-	private BaseItem? FindByTmdbId(int tmdbId, BaseItemKind[] types, Guid[] roots)
+	// Everything from one Seerr page that is in the library, in one query. TMDB numbers movies and series separately, so
+	// the same number can mean two different titles.
+	private ILookup<(int TmdbId, string MediaType), BaseItem> FindByTmdbIds(IReadOnlyList<TrendEntry> entries, BaseItemKind[] types, Guid[] roots)
 	{
-		//IL_0000: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0005: Unknown result type (might be due to invalid IL or missing references)
-		//IL_000c: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0013: Unknown result type (might be due to invalid IL or missing references)
-		//IL_001f: Unknown result type (might be due to invalid IL or missing references)
-		//IL_002b: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0032: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0039: Unknown result type (might be due to invalid IL or missing references)
-		//IL_0061: Expected O, but got Unknown
-		InternalItemsQuery val = new InternalItemsQuery
+		string tmdb = MetadataProvider.Tmdb.ToString();
+		InternalItemsQuery query = new InternalItemsQuery
 		{
 			IncludeItemTypes = types,
 			Recursive = true,
 			IsVirtualItem = false,
-			Limit = 1,
 			EnableTotalRecordCount = false,
-			HasAnyProviderId = new Dictionary<string, string> { [((object)(MetadataProvider)3/*cast due to .constrained prefix*/).ToString()] = tmdbId.ToString(CultureInfo.InvariantCulture) }
+			HasAnyProviderIds = new Dictionary<string, string[]>
+			{
+				[tmdb] = entries.Select((TrendEntry e) => e.TmdbId.ToString(CultureInfo.InvariantCulture)).Distinct().ToArray()
+			}
 		};
 		if (roots.Length != 0)
 		{
-			val.AncestorIds = roots;
+			query.AncestorIds = roots;
 		}
-		return _libraryManager.GetItemList(val).FirstOrDefault();
+		return _libraryManager.GetItemList(query).ToLookup((BaseItem i) => (
+			int.TryParse(i.GetProviderId(tmdb), NumberStyles.Integer, CultureInfo.InvariantCulture, out int id) ? id : 0,
+			i.GetBaseItemKind() switch { BaseItemKind.Movie => "movie", BaseItemKind.Series => "tv", _ => string.Empty }));
 	}
 
 	private bool Matches(BaseItem item, PluginConfiguration cfg, User? user)
